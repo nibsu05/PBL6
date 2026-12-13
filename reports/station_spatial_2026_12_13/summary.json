@@ -1,0 +1,57 @@
+{
+  "source": "PBL6_TRAM_GIO_ERA5_CAP_NHAT_2026_11_28.parquet",
+  "years": "train 2021-2022",
+  "stations": 57,
+  "station_pairs": 1596,
+  "nearest_neighbour_km_median": 5.3,
+  "rain_mm_per_year_range": [
+    2152,
+    6895
+  ],
+  "wet_day_share_range": [
+    0.242,
+    0.548
+  ],
+  "exponential_fit": {
+    "corr_daily": {
+      "r0": 0.931,
+      "length_km": 206.0
+    },
+    "corr_hourly": {
+      "r0": 0.674,
+      "length_km": 66.8
+    }
+  },
+  "cluster_rule": [
+    {
+      "method": "vi_tri",
+      "k": 8,
+      "stations_over_20pct": 13,
+      "worst_rain_dev_pct": 50.6
+    },
+    {
+      "method": "vi_tri_va_mua",
+      "k": 8,
+      "stations_over_20pct": 1,
+      "worst_rain_dev_pct": 25.3
+    },
+    {
+      "method": "vi_tri",
+      "k": 9,
+      "stations_over_20pct": 14,
+      "worst_rain_dev_pct": 50.6
+    },
+    {
+      "method": "vi_tri_va_mua",
+      "k": 9,
+      "stations_over_20pct": 1,
+      "worst_rain_dev_pct": 25.3
+    }
+  ],
+  "first_k_meeting_rule": {
+    "method": "vi_tri_va_mua",
+    "k": 13,
+    "single_station_clusters": 2,
+    "worst_rain_dev_pct": 17.6
+  }
+}
