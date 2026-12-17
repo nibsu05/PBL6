@@ -1,5 +1,10 @@
 from datetime import datetime, timedelta, timezone
 from email.message import Message
+from http.client import HTTPConnection
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+import tempfile
+from threading import Thread
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock
@@ -68,6 +73,42 @@ class SignedAccessTest(unittest.TestCase):
         local = self.request("127.0.0.1:8766")
         local.headers["Host"] = HOST
         self.assertIsNone(local.request_origin())
+
+
+class PublicWardHostTest(unittest.TestCase):
+    def test_public_map_hides_station_endpoints_and_keeps_admin_protected(self):
+        with tempfile.TemporaryDirectory() as folder, ThreadingHTTPServer(("127.0.0.1", 0), MapHandler) as server:
+            server.ward_hosts = {HOST}
+            server.accounts = SimpleNamespace(session_user=lambda cookie: None)
+            server.data_update = SimpleNamespace(state=Path(folder))
+            bundle = Path(folder) / "public_update"
+            bundle.mkdir()
+            (bundle / "pbl6-forecast.json").write_text('{"product":"pbl6_ward_forecast"}', encoding="utf-8")
+            worker = Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+
+            def get(path):
+                connection = HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+                try:
+                    connection.request("GET", path, headers={"Host": HOST})
+                    response = connection.getresponse()
+                    return response.status, response.read()
+                finally:
+                    connection.close()
+
+            try:
+                code, markup = get("/")
+                self.assertEqual(code, 200)
+                self.assertIn(b'/published-forecast.js', markup)
+                self.assertEqual(get("/pbl6-forecast.json"), (200, b'{"product":"pbl6_ward_forecast"}'))
+                for endpoint in ("/api/forecast", "/api/short-range", "/api/nowcast-replay",
+                                 "/api/rain-history", "/api/admin/data-update", "/api/admin/public-snapshot"):
+                    with self.subTest(endpoint=endpoint):
+                        self.assertEqual(get(endpoint)[0], 401)
+                self.assertEqual(get("/dashboard")[0], 303)
+            finally:
+                server.shutdown()
+                worker.join(5)
 
 
 if __name__ == "__main__":

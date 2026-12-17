@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
+import re
 import sqlite3
 import sys
 from threading import Event, Thread
@@ -34,9 +35,12 @@ ROUTES = {
     '/areas.css': (STATIC / 'areas.css', 'text/css; charset=utf-8'),
     '/map.js': (STATIC / 'map.js', 'application/javascript; charset=utf-8'),
     '/timeline.js': (STATIC / 'timeline.js', 'application/javascript; charset=utf-8'),
+    '/published-forecast.js': (STATIC / 'published-forecast.js', 'application/javascript; charset=utf-8'),
     '/areas.js': (STATIC / 'areas.js', 'application/javascript; charset=utf-8'),
     '/api/areas': (WARD_BOUNDARIES, 'application/geo+json; charset=utf-8'),
     '/api/area-outline': (WARD_BOUNDARIES.with_name('danang-outline.geojson'), 'application/geo+json; charset=utf-8'),
+    '/wards.json': (WARD_BOUNDARIES, 'application/geo+json; charset=utf-8'),
+    '/outline.json': (WARD_BOUNDARIES.with_name('danang-outline.geojson'), 'application/geo+json; charset=utf-8'),
     '/portal.css': (STATIC / 'portal.css', 'text/css; charset=utf-8'),
     '/portal.js': (STATIC / 'portal.js', 'application/javascript; charset=utf-8'),
     '/dashboard.js': (STATIC / 'dashboard.js', 'application/javascript; charset=utf-8'),
@@ -45,6 +49,11 @@ MEMBER_APIS = ('/api/status', '/api/verification', '/api/export.csv', '/api/expo
                '/api/admin/alerts', '/api/admin/run-stations', '/api/admin/data-update', '/api/admin/public-snapshot')
 AUTH_COMMANDS = ('/api/account/setup', '/api/account/login', '/api/account/logout')
 ALERT_COMMANDS = ('/api/admin/alerts/read', '/api/admin/alerts/delete')
+WARD_GUEST_ROUTES = {
+    '/', '/login', '/api/account', '/pbl6-forecast.json', '/wards.json', '/outline.json',
+    '/map.css', '/portal.css', '/explore.css', '/areas.css', '/map.js', '/portal.js',
+    '/areas.js', '/timeline.js', '/published-forecast.js',
+}
 
 
 class MapHandler(BaseHTTPRequestHandler):
@@ -75,7 +84,10 @@ class MapHandler(BaseHTTPRequestHandler):
 
     def external_request(self):
         access = getattr(self.server, 'remote_access', None)
-        return access is not None and self.headers.get('Host', '').lower() == access.hostname
+        return self.ward_site() or (access is not None and self.headers.get('Host', '').lower() == access.hostname)
+
+    def ward_site(self):
+        return self.headers.get('Host', '').lower() in getattr(self.server, 'ward_hosts', ())
 
     def request_origin(self):
         hosts = self.headers.get_all('Host', [])
@@ -85,6 +97,8 @@ class MapHandler(BaseHTTPRequestHandler):
             return f'http://{hosts[0]}'
         if not self.external_request():
             return None
+        if self.ward_site():
+            return f'https://{hosts[0].lower()}'
         tokens = self.headers.get_all('Cf-Access-Jwt-Assertion', [])
         if len(tokens) != 1 or not self.server.remote_access.authorize(tokens[0]):
             return None
@@ -112,6 +126,9 @@ class MapHandler(BaseHTTPRequestHandler):
         if path == '/login' and user:
             self.redirect('/dashboard')
             return
+        if self.ward_site() and not user and path not in WARD_GUEST_ROUTES:
+            self.reply_json({'error': 'login_required'}, 401)
+            return
         if path in MEMBER_APIS and not user:
             self.reply_json({'error': 'login_required'}, 401)
             return
@@ -119,6 +136,16 @@ class MapHandler(BaseHTTPRequestHandler):
             if path == '/api/account':
                 self.reply_json(dict(username=user, setup_required=not self.external_request()
                                      and self.server.accounts.owner() is None))
+            elif path == '/' and self.ward_site() and not user:
+                markup = (STATIC / 'index.html').read_text(encoding='utf-8')
+                entry = '<script defer src="/map.js"></script>'
+                if markup.count(entry) != 1:
+                    raise ValueError('Unexpected public map template')
+                markup = markup.replace(entry, '<script defer src="/published-forecast.js"></script>\n  ' + entry)
+                self.respond(200, markup.encode('utf-8'), 'text/html; charset=utf-8')
+            elif path == '/pbl6-forecast.json' and self.ward_site():
+                bundle = self.server.data_update.state / 'public_update' / 'pbl6-forecast.json'
+                self.respond(200, bundle.read_bytes(), 'application/json; charset=utf-8')
             elif path == '/api/short-range':
                 self.reply_json(forecast_payload(available_forecasts(), bool(user)))
             elif path == '/api/forecast':
@@ -291,6 +318,8 @@ def main():
     parser.add_argument('--public-hostname', help='Hostname routed through a protected Cloudflare Tunnel')
     parser.add_argument('--access-team', help='Cloudflare Access team slug')
     parser.add_argument('--access-audience', help='Cloudflare Access application audience (AUD)')
+    parser.add_argument('--ward-only-host', action='append', default=[],
+                        help='HTTPS hostname with public ward data and authenticated PBL6 administration')
     args = parser.parse_args()
     remote_access = None
     remote_options = (args.public_hostname, args.access_team, args.access_audience)
@@ -302,10 +331,17 @@ def main():
             remote_access = CloudflareAccess(*remote_options)
         except (ValueError, ImportError) as error:
             parser.error(str(error))
+    label = r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?'
+    ward_hosts = frozenset(host.lower() for host in args.ward_only_host)
+    if any(not re.fullmatch(rf'(?:{label}\.)+[a-z]{{2,63}}', host) for host in ward_hosts):
+        parser.error('Use a public DNS hostname without scheme or port for --ward-only-host')
+    if remote_access and remote_access.hostname in ward_hosts:
+        parser.error('Use distinct hostnames for Access and public ward data')
     state = args.state_dir.resolve()
     state.mkdir(parents=True, exist_ok=True)
     with ThreadingHTTPServer(('127.0.0.1', args.port), MapHandler) as server:
         server.remote_access = remote_access
+        server.ward_hosts = ward_hosts
         server.accounts = Accounts(state / 'accounts.sqlite')
         server.monitor = SourceMonitor(state)
         server.data_update = MapUpdate(state)
