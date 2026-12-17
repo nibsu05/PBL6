@@ -24,7 +24,7 @@ from demo.station_map_live import read_optional, timestamp
 from demo.station_map_nowcast import HOURLY, ISSUE_DELAY, hourly_index
 from scripts.evaluate_station_nowcast import bilstm_forecasts, rain_tree_forecasts, read_fit
 from scripts.prepare_station_nowcast_replay import to_depth
-from src import station_nowcast as ns
+from src import station_nowcast as ns, station_nowcast_alerts as alerts
 from src.gfs_window import VRAIN, save_parquet, sha, write_json
 from src.gfs_window_live import fetch_gauge, load_live_sources, parse_live_day
 from src.verification import contingency_scores, continuous_scores
@@ -124,6 +124,22 @@ def eligible_for_release(origin, received, recorded):
     return origin <= recorded < origin + ISSUE_DELAY and all(t <= recorded for t in received)
 
 
+def alert_research(stations, features, indices, forecasts):
+    policy = alerts.read_policy()
+    x = np.concatenate(features)
+    rows = np.arange(ns.HISTORY - 1, len(x), ns.HISTORY)
+    probabilities = alerts.predict(ns.rain_tree_features(x, rows, indices), policy)
+    flags = alerts.decisions(forecasts["LightGBM_R"], forecasts["Persistence"], probabilities, policy)
+    return dict(
+        model_manifest_sha256=sha(alerts.ARTIFACTS / "fit_manifest.json"),
+        rain_threshold_mm=policy["rain_threshold_mm"], amount_cutoffs=policy["amount_cutoffs"],
+        probability_cutoffs=policy["probability_cutoffs"],
+        by_station={sid: dict(probability=probabilities[i].tolist(),
+                              **{method: predicted[i].tolist() for method, predicted in flags.items()})
+                    for i, sid in enumerate(stations)},
+    )
+
+
 def record_forecast(state, folder, source, origin, probe):
     clocks = pd.date_range(end=origin, periods=ns.HISTORY, freq="h")
     window, records = source.matrix(clocks)
@@ -137,6 +153,14 @@ def record_forecast(state, folder, source, origin, probe):
     forecasts = forecast_values(features, indices, scaler)
     if any(not np.isfinite(values).all() or (values < 0).any() for values in forecasts.values()):
         raise ValueError("Invalid rainfall depths")
+    research = None
+    if (alerts.ARTIFACTS / "fit_manifest.json").is_file():
+        try:
+            research = alert_research(stations, features, indices, forecasts)
+        except (OSError, ValueError, KeyError, RuntimeError) as error:
+            summary["alert_research"] = type(error).__name__
+        else:
+            summary["alert_research"] = "prepared" if probe else "recorded"
     if probe:
         return dict(status="checked", lead_count=ns.HORIZON, **summary)
     if fit["replay_method"] != "LightGBM_R":
@@ -149,6 +173,8 @@ def record_forecast(state, folder, source, origin, probe):
               for sid in scaler["train_stations"]]
     data = dict(schema_version=1, issue_time=origin.isoformat(), stations=roster, by_station=series,
                 valid_until=(origin + timedelta(hours=6)).isoformat())
+    if research is not None:
+        data["alert_research"] = research
     predictions = folder / "forecast_private.json"
     inputs = folder / "inputs_private.parquet"
     write_json(predictions, data)
@@ -188,6 +214,24 @@ def score_forecast(frame, forecasts):
     return results
 
 
+def score_alerts(frame, research):
+    if not research:
+        return []
+    y = frame.to_numpy().T
+    observed = y >= research["rain_threshold_mm"]
+    station_rows = [research["by_station"][station] for station in frame.columns]
+    result = []
+    for j, lead in enumerate(ns.LEADS):
+        valid = np.isfinite(y[:, j])
+        if not valid.any():
+            continue
+        for method in alerts.METHODS:
+            flags = np.asarray([row[method][j] for row in station_rows], dtype=bool)
+            metrics = alerts.event_metrics(int(valid.sum()), *alerts.counts(observed[valid, j], flags[valid]))
+            result.append(dict(method=method, lead_hour=lead, **metrics))
+    return result
+
+
 def verify_due(state, source, now):
     checked = 0
     for folder in sorted((state / "issuances").glob("*")):
@@ -211,6 +255,7 @@ def verify_due(state, source, now):
             source_folder=source.folder.relative_to(state).as_posix(),
             by_station={sid: to_depth(truth[sid]) for sid in truth},
             observed_cells=int(truth.notna().sum().sum()),
+            alert_research=score_alerts(truth, data.get("alert_research")),
             metrics=score_forecast(truth, data["by_station"])))
         checked += 1
     return checked

@@ -81,7 +81,19 @@ select { background: #fff; border: 1px solid #bfd0da; border-radius: 7px; paddin
 .chart-axis { display: flex; justify-content: space-between; margin: 0 47px 0 53px; font-size: 10px; color: var(--muted); }
 .chart-day { display: grid; grid-template-columns: 49px minmax(0, 1fr); gap: 0 4px; align-items: center; padding-block: 3px; border-radius: 5px; }
 .chart-day[aria-current="true"] { background: #edf6f5; }
-.chart-day > span { padding-left: 3px; font-size: 11px; font-weight: 650; white-space: nowrap; }
+.chart-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 5px; }
+.chart-toggle, .chart-horizon {
+  font: inherit; color: #14636e; background: #edf6f6; border: 1px solid #c8dde2;
+  border-radius: 5px; cursor: pointer; font-size: 11px; font-weight: 680;
+}
+.chart-toggle { padding: 4px 7px; }
+.chart-horizon { padding: 3px 1px; min-height: 32px; }
+.chart-horizon small { display: block; font-size: 9px; }
+.chart-horizon[aria-pressed="true"], .chart-toggle[aria-pressed="true"] { color: #fff; background: #206673; }
+.chart-row .chart-missing {
+  background: repeating-linear-gradient(135deg, #f4f6f7, #f4f6f7 4px, #e3e9ed 4px, #e3e9ed 6px);
+}
+.chart-delta { display: block; padding: 1px 0 2px; font-size: 10px; color: #435d6c; }
 .chart-series { min-width: 0; }
 .chart-row { display: grid; grid-template-columns: minmax(0, 1fr) 40px; align-items: center; gap: 5px; min-height: 15px; padding-right: 2px; }
 .chart-track { height: 9px; background: #edf1f4; border-radius: 2px; }

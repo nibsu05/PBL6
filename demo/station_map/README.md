@@ -1,14 +1,42 @@
 # Web dự báo mưa tại trạm
 
-Bản đồ dùng một thanh **1h, 2h, 3h, 4h, 5h, 6h, Ngày 1, Ngày 2, Ngày 3**. Mỗi ô giờ là lượng của một giờ riêng. Khi chọn **Mới nhất**, nhóm giờ và nhóm ngày tự chọn lượt mới nhất của từng nhóm. Hai nhánh đối chiếu tổng sáu giờ với Ngày 1 khi cùng mốc. Giờ hiệu lực, đơn vị, trạng thái và số trạm có số thay đổi theo hạn đã chọn.
+Đưa chuột xuống mép dưới màn hình để hiện nút tròn ở góc trái. Nút luôn hiện trên màn hình cảm ứng và xuất hiện khi được chọn bằng Tab. Thanh mở ra hiển thị thời điểm cập nhật dự báo gần nhất và các dải theo ngày. Kéo ngang hoặc bấm vào một đoạn. Giờ kết thúc hiện ở mốc giờ đang chọn.
 
-Giao diện mặc định dùng **57 trạm chung** và lớp xã, phường cho cả hai nhánh. Mở **Công cụ → Phạm vi trạm** để hiện toàn bộ 79 trạm giờ hoặc 57 trạm ngày. **Nơi có mưa** mở danh sách khu vực, có tìm tên, lọc ngưỡng theo kỳ và xem số trạm. Chọn **Theo trạm** để xem dự báo từng mô hình và đối chiếu tổng sáu giờ với Ngày 1. Trên màn hình nhỏ, bảng khu vực mở từ dưới.
+Giao diện mặc định dùng **57 trạm chung** và lớp xã, phường cho cả hai nhánh. Mở **Công cụ → Phạm vi trạm** để hiện toàn bộ 79 trạm giờ hoặc 57 trạm ngày. **Nơi có mưa** mở danh sách bên trái, có tìm tên, lọc ngưỡng theo kỳ và xem số trạm. Bấm lại xã/phường đang chọn để trở về toàn vùng và danh sách khu vực. Trên màn hình nhỏ, bảng khu vực mở từ dưới.
 
-Dãy **Lượt đã lưu** chọn lượt mới nhất và bảy ngày trước. Bấm **Ngày gần đây** để xem lịch quanh ngày hiện tại. Khi chọn cố định một lượt chỉ có một nhánh, các kỳ còn lại hiển thị thiếu. Các lượt phát lại có ngày thật và nhãn riêng từng kỳ.
+Kéo lùi trong dải hôm nay để xem các giờ đã qua kể từ 00h, rồi kéo tiếp để xem sáu giờ tới. Các giờ đã qua ưu tiên thực đo Vrain. Bản dự báo giờ đã lưu có thể xem tại kỳ tương ứng. Ba kỳ dự báo ngày ghi ngày kết thúc kỳ mưa 19h–19h. Ví dụ ngày 25/11, ba kỳ ngày kết thúc vào 26, 27 và 28/11. Kỳ chưa có số được tô tối và khóa. Mở **Công cụ → Lần phát dự báo** để chọn một lượt lưu hoặc phát lại cụ thể.
 
-Màu khu vực dùng lượng cao nhất trong các trạm hợp lệ nằm trong ranh giới. Lọc **Có mưa** theo mức 0,1 mm trong giờ hoặc 1 mm trong 24 giờ tại ít nhất một trạm. Vùng xám chưa có số cho lớp đang xem. Lớp xác suất ngày lấy giá trị cao nhất tại trạm, lớp sai lệch lấy độ lệch tuyệt đối lớn nhất và giữ dấu.
+Mũi tên trái cạnh thanh mở tổng mưa Vrain của bảy ngày vừa qua, theo kỳ 19h–19h. Mỗi tổng tại trạm cần đủ 24 giá trị giờ hợp lệ. Các ngày có bản dự báo lưu cũng có thể xem theo đúng kỳ. Mũi tên phải trở về các kỳ sắp tới. Cả tổng mưa ngày và số đo giờ đã qua trong hôm nay đều mở xem trực tiếp.
+
+Ngày 25/11/2026, hai kỳ kết thúc 26/11 và 27/11 được tính bù từ đầu vào Vrain đến 18h ngày 24/11 và chu kỳ GFS 07h cùng ngày. Các bản này ở `live/supplemental/`, với thời điểm tính thật ghi trong `computation.json`. Bảng khu vực ghi **Dự báo tính bù**. Web ưu tiên lượt phát đúng lịch khi nó có số cho cùng kỳ. Bảng kiểm chứng lượt phát thật chỉ dùng `live/issuances/`.
+
+Chú giải **Mức mưa** ở góc dưới phải ghi tên mức mưa và dải mm tương ứng với từng kỳ. Ví dụ, dưới 0,1 mm trong một giờ hiển thị **Không mưa**. Màu khu vực dùng lượng cao nhất trong các trạm hợp lệ nằm trong ranh giới. Lọc **Có mưa** theo mức 0,1 mm trong giờ hoặc 1 mm trong 24 giờ tại ít nhất một trạm. Vùng xám chưa có số cho lớp đang xem. Lớp xác suất ngày lấy giá trị cao nhất tại trạm, lớp sai lệch lấy độ lệch tuyệt đối lớn nhất và giữ dấu.
+
+Bản đồ mặc định ở chế độ **Chỉ Đà Nẵng**, ẩn bản đồ nền ngoài đường bao. Chọn **Bản đồ đầy đủ** để mở bản đồ nền như cũ. Khi chọn xã/phường, ô chi tiết ghi số trạm có dữ liệu đứng sau giá trị cao nhất. Mốc phát, chế độ trực tiếp hay phát lại và kỳ hiệu lực hiện cạnh thanh thời gian.
 
 Nhánh giờ có LightGBM R, Bi-LSTM R và giữ mưa vừa đo. Nhánh ngày có LightGBM B, GFS và xác suất đạt 50 mm trong 24 giờ. Sau đăng nhập có Vrain thực đo, sai lệch và CSV của đúng kỳ, phạm vi đang xem. Trang Theo dõi vẫn cho đối chiếu theo lượt ngày và xem trạng thái nguồn.
+
+Bấm vào tên trạm để xem **Dự báo và thực đo** theo từng kỳ, số mm lệch và các đối chứng bật thêm. Bấm vào nhãn một kỳ trong biểu đồ để đổi kỳ trên bản đồ.
+
+## Chạy bản phát lại trên máy khác
+
+Dùng **Python 3.12** và gói riêng `PBL6_WEB_DATA.zip` gồm 5 tệp do nhóm chia sẻ. Lưu ZIP trong Downloads. Gói này có tọa độ trạm, chỉ dùng trên máy riêng. Giữ máy chủ ở `127.0.0.1` vì API bản đồ có trả tọa độ cho trình duyệt. Cần mạng để tải Leaflet và bản đồ nền.
+
+Trong PowerShell, mở thư mục gốc của bản sao Git và cập nhật đúng nhánh. Nếu chưa có dự án, chạy `git clone --branch research/tft-regional https://github.com/nibsu05/PBL6.git` rồi `cd PBL6`.
+
+```powershell
+git switch research/tft-regional
+git pull --ff-only origin research/tft-regional
+py -3.12 -m venv .venv-web
+.\.venv-web\Scripts\python.exe -m pip install -r demo/station_map/requirements.txt
+tar.exe -x -k -f "$env:USERPROFILE\Downloads\PBL6_WEB_DATA.zip"
+.\.venv-web\Scripts\python.exe -X utf8 scripts/prepare_station_map_areas.py --source data/operational/station_map_areas/wards-48.geojson
+.\.venv-web\Scripts\python.exe -X utf8 demo/station_map.py --port 8766
+```
+
+Giải nén một lần vào gốc dự án để các tệp nằm trong `data/operational/`. Tùy chọn `-k` giữ nguyên tệp đã có. Lệnh tạo đường bao dùng ranh giới xã/phường trong ZIP. Những lần mở tiếp theo chỉ cần chạy lệnh cuối.
+
+Mở [lượt mưa lớn 07/10/2026](http://127.0.0.1:8766/?issue=heavy_observed&lead=h1&scope=all) để xem Giờ 1–6 và Ngày 1–3. Trong **Công cụ**, chọn lượt đã lưu để đổi ngày. Trên máy chỉ có ZIP, trang chủ có thể hiện 0/94 khu vực vì trang chủ chọn kỳ hiện tại. Gói phát lại không chứa các lượt phát mới, mưa Vrain bảy ngày gần nhất, mô hình hay phiên đăng nhập. Các bước bên dưới về thu nguồn và chạy theo lịch dành cho máy có bộ dữ liệu vận hành riêng.
 
 ## Mở web
 
@@ -26,14 +54,17 @@ Tạo lịch sử ngày bằng `.venv\Scripts\python.exe -X utf8 scripts/prepare
 
 ### Ranh giới tham chiếu
 
-Lấy tệp hình học trên máy mới bằng `.venv\Scripts\python.exe -X utf8 scripts/prepare_station_map_areas.py`. Tệp `data/operational/station_map_areas/wards-48.geojson` được phục vụ qua `/api/areas` và lưu cục bộ. Khi tệp thiếu, web mở theo trạm.
+Lấy tệp hình học trên máy mới bằng `.venv\Scripts\python.exe -X utf8 scripts/prepare_station_map_areas.py`. Trình tạo đường bao dùng Shapely trong `requirements-vrain-qc.txt`. Hai tệp lưu cục bộ là `wards-48.geojson` cho lớp xã/phường và `danang-outline.geojson` để giới hạn bản đồ nền. Nếu thiếu đường bao, web vẫn mở lớp xã/phường. Nếu thiếu cả ranh giới xã/phường, web mở theo trạm.
 
 Nguồn ranh giới tham chiếu là tinhthanhpho.com, bản 2026.10.8 theo đơn vị cấp xã hiện hành. Kiểm tra 94 vùng, ghép đủ 57 trạm vào 40 xã/phường theo phép chứa điểm. Trong 40 nơi có trạm, 28 nơi chỉ có một trạm. Không gán trạm sang khu vực gần nhất. Đặc khu Hoàng Sa có trong bộ ranh giới và nằm ngoài khung nhìn mặc định vì không có trạm trong bộ dự báo. [Tệp nguồn](https://www.tinhthanhpho.com/data/wards-48.geojson) · [Giấy phép CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ## Trang theo dõi
 
-- **Thông báo admin** lưu các lần nguồn lỗi, trạm thiếu, lượt phát bị dừng và lượt đến hạn đối chiếu chưa có nhãn. Số chưa đọc hiện trên nút Theo dõi. Có thể đánh dấu từng mục hoặc đọc tất cả. Các lần lặp cùng loại trong cùng ngày được gộp kèm thời điểm mới nhất. Tác vụ Python lưu thông báo vào cơ sở dữ liệu cục bộ kể cả khi đóng tab web.
-- **Cập nhật hằng ngày** hiển thị lịch đã đăng ký trên máy, kết quả của lần chạy gần nhất và trạng thái GFS/cả hai kênh Vrain. Nút **Kiểm tra nguồn** hỏi nguồn trong một lượt có giới hạn. GFS kiểm tra chỉ mục, Vrain kiểm tra số đo của ngày hiện tại. Trang đọc lại trạng thái lưu trên máy mỗi 30 giây khi đang mở.
+- **Tổng quan** ghi lượt đã lưu gần nhất, độ phủ, khoảng gián đoạn, các kỳ ngày tính bù và mốc theo lịch tiếp theo. Thẻ nguồn ghi giờ mưa Vrain đã xác nhận, mốc mưa và chu kỳ GFS cần cho lượt ngày. Trang đọc trạng thái cục bộ mỗi 30 giây khi mở.
+- **Lịch phát** có 24 mốc giờ và 7 mốc ngày. Chọn một mốc để xem giờ theo lịch, hạn lưu, giờ bắt đầu thật, nguyên nhân đã ghi và trạm thiếu. Mốc đo của trạm thiếu lấy từ bản thu Vrain đã lưu của lượt và qua quy tắc QC. Tỷ lệ đúng hạn tính trên các mốc có lịch và đã đến hạn.
+- **Thông báo admin** có trạng thái đã đọc và giờ khôi phục riêng. Nút **Xóa** và **Xóa thông báo đã đọc** dọn hộp thư cục bộ. Lịch phát và trạng thái tổng quan vẫn đọc từ nhật ký vận hành. Máy chủ web quét hạn mỗi phút khi đang chạy. Hai mốc giờ liên tiếp không có bản hợp lệ được gộp vào một thông báo. Lượt ngày vắng được ghi sau 19:10.
+- **Nguồn và lịch chạy** ghi dữ liệu kiểm tra của từng kênh Vrain và GFS. Nút **Kiểm tra nguồn** chủ động kiểm tra chỉ mục GFS và số đo Vrain của ngày hiện tại trong một lượt có giới hạn.
+- **Kiểm chứng các lượt phát thật** so LightGBM B với GFS/MOS, và N0 với N1 trên những trạm có đủ ba ngày thực đo. Bảng hiển thị số trạm–lượt đã ghép cặp và tách khỏi lịch sử phát lại.
 - **Lần phát** hiển thị bản dự báo được ghi trước giờ phát nếu có, cùng giờ ghi nhận và tình trạng đối chiếu. Mỗi bản hiện đúng ngày đã phát. Khi thiếu lượt trực tiếp, bản đồ mở **Phát lại lịch sử**. Giờ phát theo thiết kế là 19h Việt Nam.
 - **Đối chiếu** chấm LightGBM, GFS và MOS trên các trạm có đủ dự báo và thực đo cùng cửa sổ. Hiển thị MAE, RMSE, Bias và số trúng, bỏ sót, báo nhầm mưa ≥50 mm. Có thể mở đúng kỳ trên bản đồ hoặc tải CSV.
 - **Nghiên cứu** trình bày RMSE hồi cứu 2026, kết quả nhóm biến trên kiểm định 2025 và MAE nhóm thực đo ≥50 mm của thử nghiệm điều chỉnh có điều kiện.
@@ -62,7 +93,7 @@ Mỗi lượt lấy từ Vrain đúng 24 giờ đã chốt, ưu tiên mốc hi�
 
 Lần khởi chạy đầu tiên qua Task Scheduler đã ghi **mốc 23h ngày 24/11** lúc **23h09:34**, với **77/79 trạm** và **1.848 hàng đầu vào**. Các tệp phản hồi, đầu vào, dự báo và nhật ký thuộc `data/operational/station_map_web/hourly/`. Dự báo giờ đầu của lượt này có hiệu lực 23h–00h. Giờ thứ sáu kết thúc lúc 05h ngày 25/11.
 
-Trong giai đoạn thí điểm, trang **Theo dõi** cho biết giờ lưu, độ phủ và trạng thái đối chiếu. Bản đồ công khai trên máy dùng các bản phát lại. Sau khi đọc nhật ký 2–3 ngày, đặt `enabled` thành `true` trong tệp `hourly/display.json` để bản đồ đọc các lượt đã ghi. Chế độ **Mới nhất** lấy riêng bản mới của nhóm giờ và nhóm ngày. Khi xem một lượt cụ thể, cả hai nhóm giữ đúng mốc của lượt đó.
+Trang **Theo dõi** cho biết giờ lưu, độ phủ và trạng thái đối chiếu. Web tại máy dự án đã bật hiển thị các lượt giờ hợp lệ từ mốc **00h ngày 25/11/2026**, ghi lúc **00h05:10** với **77/79 trạm**. Tệp `hourly/display.json` điều khiển hiển thị. Chế độ **Mới nhất** lấy riêng bản mới của nhóm giờ và nhóm ngày. Khi xem một lượt cụ thể, cả hai nhóm giữ đúng mốc của lượt đó.
 
 ## Tham khảo giao diện
 

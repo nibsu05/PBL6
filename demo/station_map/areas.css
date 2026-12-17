@@ -1,5 +1,4 @@
 .map-shell { --rain-width: 372px; }
-.map-shell.rain-open .leaflet-top.leaflet-right { right: calc(var(--rain-width) + var(--map-gutter)); }
 .rain-toggle #rain-count {
   display: inline-grid; place-items: center; min-width: 22px; height: 20px; padding: 0 4px;
   border-radius: 6px; background: #d4eae9; color: #12525b; font-variant-numeric: tabular-nums; font-size: 11px;
@@ -13,9 +12,10 @@
 .map-view-picker button:disabled { color: #697d87; cursor: default; }
 .area-coverage { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; color: #486674; font-size: 12px; line-height: 1.35; }
 .rain-panel {
-  top: 125px; bottom: var(--timeline-clearance); right: var(--map-gutter); width: var(--rain-width);
-  display: flex; flex-direction: column; padding: 14px; animation: slide-right 150ms ease-out; overflow: hidden;
+  top: var(--panel-top); bottom: calc(var(--map-bottom) + 60px); left: var(--map-gutter); width: var(--rain-width);
+  display: flex; flex-direction: column; padding: 14px; animation: slide-left 150ms ease-out; overflow: hidden;
 }
+.timeline-open .rain-panel { bottom: calc(var(--map-bottom) + 68px + var(--timeline-panel-height, 195px)); }
 .rain-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex: none; margin-bottom: 10px; }
 .rain-heading h2 { font-size: 19px; letter-spacing: -.022em; line-height: 1.25; }
 .rain-period { margin-top: 4px; font-size: 11px; color: #486474; line-height: 1.45; }
@@ -69,8 +69,8 @@
 @media (max-width: 1100px) { .map-shell { --rain-width: 326px; } }
 @media (max-width: 680px) {
   .rain-panel {
-    top: auto; bottom: var(--timeline-clearance); left: var(--map-gutter); right: var(--map-gutter); width: auto;
-    height: min(52%, calc(100% - 368px)); padding: 10px 11px; z-index: 2; animation: slide-bottom 150ms ease-out;
+    top: auto; bottom: var(--right-panel-clearance); left: var(--map-gutter); right: var(--map-gutter); width: auto;
+    height: min(52%, calc(100% - 222px)); padding: 10px 11px; z-index: 2; animation: slide-bottom 150ms ease-out;
   }
   .rain-heading { margin-bottom: 6px; }
   .rain-heading h2 { font-size: 16px; }
@@ -78,6 +78,5 @@
   .rain-overview { padding: 6px 8px; }
   .rain-filters { margin-block: 6px; }
   .rain-note { margin-top: 5px; }
-  .map-shell.rain-open .leaflet-top.leaflet-right { right: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .rain-panel { animation: none; } }

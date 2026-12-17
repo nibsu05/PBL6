@@ -61,6 +61,29 @@ class MapPublicationTests(unittest.TestCase):
         self.write_manifest()
         self.assertEqual(self.published(self.issue + timedelta(hours=1)), [])
 
+    def test_supplemental_archive_only_serves_periods_started_after_computation(self):
+        folder = self.live / 'supplemental' / self.folder.name
+        folder.mkdir(parents=True)
+        (folder / 'predictions_private.parquet').write_bytes(self.forecast_file.read_bytes())
+        recorded = self.issue + timedelta(hours=12)
+        metadata = dict(self.manifest, status='computed_after_issue', truth_seen=False, horizons=[2, 3],
+                        observation_cutoff_utc=(self.issue - timedelta(hours=1)).isoformat(),
+                        recorded_utc=recorded.isoformat())
+        path = folder / 'computation.json'
+        path.write_text(json.dumps(metadata), encoding='utf-8')
+        at = recorded + timedelta(minutes=10)
+        saved = recent_snapshots({'ST001'}, {1: .35, 2: .35, 3: .20}, now=at, live=self.live, supplemental=True)
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(saved[0]['mode'], 'supplemental')
+        self.assertEqual([item['horizon'] for item in saved[0]['windows']], [2, 3])
+        self.assertFalse(saved[0]['has_truth'])
+        self.assertEqual(len(self.published(at)), 1)
+        self.assertEqual(self.published(at)[0]['mode'], 'prospective')
+        metadata['recorded_utc'] = (self.issue + timedelta(days=1, hours=1)).isoformat()
+        path.write_text(json.dumps(metadata), encoding='utf-8')
+        self.assertEqual(recent_snapshots({'ST001'}, {1: .35, 2: .35, 3: .20},
+                                          now=at + timedelta(days=1), live=self.live, supplemental=True), [])
+
     def test_truth_enters_only_after_verification_and_login(self):
         verified = self.issue + timedelta(hours=73, minutes=5)
         truth = self.live / 'verification' / self.folder.name

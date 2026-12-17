@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from demo.station_map_alerts import AdminAlerts
-from demo.station_map_live import VIETNAM
+from demo.station_map_nowcast import hourly_gaps
 from demo.station_map_status import SourceMonitor
 
 
@@ -61,13 +61,43 @@ class AdminNotificationTests(unittest.TestCase):
             task_state='Ready', registered_at=self.started.isoformat(),
         )), encoding='utf-8')
         monitor = SourceMonitor(self.state)
-        with patch('demo.station_map_status.recorded_issue', return_value=None), patch('demo.station_map_status.datetime') as clock:
-            clock.now.return_value = (self.started + timedelta(hours=2)).astimezone(VIETNAM)
+        with patch('demo.station_map_status.available_forecasts', return_value={'snapshots': [], 'stations': []}):
+            monitor.status(now=self.started + timedelta(hours=3, minutes=9))
             self.assertEqual(monitor.alert_inbox()['unread'], 0)
-            clock.now.return_value = (self.started + timedelta(hours=4)).astimezone(VIETNAM)
+            monitor.status(now=self.started + timedelta(hours=3, minutes=10))
             self.assertEqual(monitor.alert_inbox()['unread'], 1)
+            monitor.status(now=self.started + timedelta(hours=4))
             second = monitor.alert_inbox()
         self.assertEqual(second['items'][0]['occurrences'], 1)
+
+    def test_delete_read_preserves_unread_and_deduplicates_old_events(self):
+        self.probe(self.started, 404)
+        message = self.inbox.inbox()['items'][0]
+        self.assertEqual(self.inbox.delete_read(message['id']), 0)
+        self.inbox.mark_read(message['id'])
+        self.inbox.add('forecast', self.started, 'Thiếu dự báo', 'Mốc ngày', 'Xem lịch')
+        self.assertEqual(self.inbox.delete_read(), 1)
+        self.probe(self.started, 404)
+        self.probe(self.started + timedelta(minutes=1), 404)
+        self.assertEqual(self.inbox.inbox()['unread'], 1)
+        self.assertEqual(len(self.inbox.inbox()['items']), 1)
+        self.inbox.resolve('vrain', self.started + timedelta(minutes=2))
+        self.probe(self.started + timedelta(minutes=3), 404)
+        self.assertEqual(self.inbox.inbox()['unread'], 2)
+
+    def test_hourly_gap_is_one_incident_and_recovers_at_a_valid_record(self):
+        schedule = {'registered_at': self.started.isoformat()}
+        after_two_deadlines = self.started + timedelta(hours=1, minutes=15)
+        self.assertFalse(hourly_gaps([], after_two_deadlines - timedelta(seconds=1), schedule))
+        active = hourly_gaps([], after_two_deadlines, schedule)
+        self.assertEqual(active[0]['count'], 2)
+        self.assertIsNone(active[0]['recovered_utc'])
+        origin = self.started + timedelta(hours=2)
+        recorded = origin + timedelta(minutes=6)
+        records = [(None, {'issue_utc': origin.isoformat(), 'recorded_utc': recorded.isoformat()})]
+        recovered = hourly_gaps(records, recorded, schedule)
+        self.assertEqual(recovered[0]['first_issue_utc'], active[0]['first_issue_utc'])
+        self.assertEqual(recovered[0]['recovered_utc'], recorded.isoformat())
 
 
 if __name__ == '__main__':

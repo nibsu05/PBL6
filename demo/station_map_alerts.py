@@ -11,6 +11,7 @@ class AdminAlerts:
     def __init__(self, path):
         self.path = path
         with closing(sqlite3.connect(path)) as db, db:
+            db.execute('BEGIN IMMEDIATE')
             db.execute('''
                 CREATE TABLE IF NOT EXISTS admin_alerts (
                     id INTEGER PRIMARY KEY,
@@ -21,9 +22,15 @@ class AdminAlerts:
                     first_seen_utc TEXT NOT NULL,
                     last_seen_utc TEXT NOT NULL,
                     occurrences INTEGER NOT NULL DEFAULT 1,
-                    read_utc TEXT
+                    read_utc TEXT,
+                    resolved_utc TEXT,
+                    deleted_utc TEXT
                 )
             ''')
+            columns = {row[1] for row in db.execute('PRAGMA table_info(admin_alerts)')}
+            for column in ('resolved_utc', 'deleted_utc'):
+                if column not in columns:
+                    db.execute(f'ALTER TABLE admin_alerts ADD COLUMN {column} TEXT')
 
     def add(self, kind, at, title, detail, action, day=None):
         incident = f'{day or at.astimezone(VIETNAM).date()}:{kind}'
@@ -35,30 +42,49 @@ class AdminAlerts:
                 ON CONFLICT(incident) DO UPDATE SET
                     title=excluded.title, detail=excluded.detail, action=excluded.action,
                     last_seen_utc=excluded.last_seen_utc, occurrences=admin_alerts.occurrences+1,
-                    read_utc=CASE WHEN admin_alerts.detail=excluded.detail THEN admin_alerts.read_utc ELSE NULL END
+                    read_utc=CASE WHEN admin_alerts.detail=excluded.detail AND resolved_utc IS NULL THEN read_utc END,
+                    deleted_utc=CASE WHEN admin_alerts.detail=excluded.detail AND resolved_utc IS NULL THEN deleted_utc END,
+                    resolved_utc=NULL
                 WHERE excluded.last_seen_utc>admin_alerts.last_seen_utc
             ''', (incident, title, detail, action, time, time))
 
     def inbox(self, summary=False):
         with closing(sqlite3.connect(self.path)) as db:
             db.row_factory = sqlite3.Row
-            unread = db.execute('SELECT COUNT(*) FROM admin_alerts WHERE read_utc IS NULL').fetchone()[0]
+            unread = db.execute('SELECT COUNT(*) FROM admin_alerts WHERE read_utc IS NULL AND deleted_utc IS NULL').fetchone()[0]
             response = dict(unread=unread)
             if not summary:
                 rows = db.execute('''
-                    SELECT id, title, detail, action, first_seen_utc, last_seen_utc, occurrences, read_utc
-                    FROM admin_alerts ORDER BY read_utc IS NOT NULL, last_seen_utc DESC LIMIT 30
+                    SELECT id, title, detail, action, first_seen_utc, last_seen_utc, occurrences, read_utc, resolved_utc
+                    FROM admin_alerts WHERE deleted_utc IS NULL
+                    ORDER BY read_utc IS NOT NULL, resolved_utc IS NOT NULL, last_seen_utc DESC LIMIT 30
                 ''')
                 response['items'] = [dict(row) for row in rows]
+                response['has_read'] = db.execute(
+                    'SELECT 1 FROM admin_alerts WHERE read_utc IS NOT NULL AND deleted_utc IS NULL LIMIT 1'
+                ).fetchone() is not None
             return response
 
     def mark_read(self, identifier=None):
         with closing(sqlite3.connect(self.path)) as db, db:
             now = datetime.now(timezone.utc).isoformat()
-            if identifier is None:
-                db.execute('UPDATE admin_alerts SET read_utc=? WHERE read_utc IS NULL', (now,))
-            else:
-                db.execute('UPDATE admin_alerts SET read_utc=? WHERE id=? AND read_utc IS NULL', (now, identifier))
+            query = 'UPDATE admin_alerts SET read_utc=? WHERE read_utc IS NULL AND deleted_utc IS NULL'
+            db.execute(query, (now,)) if identifier is None else db.execute(query + ' AND id=?', (now, identifier))
+
+    def delete_read(self, identifier=None):
+        query = 'UPDATE admin_alerts SET deleted_utc=? WHERE read_utc IS NOT NULL AND deleted_utc IS NULL'
+        with closing(sqlite3.connect(self.path)) as db, db:
+            now = datetime.now(timezone.utc).isoformat()
+            result = db.execute(query, (now,)) if identifier is None else db.execute(query + ' AND id=?', (now, identifier))
+            return result.rowcount
+
+    def resolve(self, kind, at):
+        time = at.astimezone(timezone.utc).isoformat(timespec='microseconds')
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute('''
+                UPDATE admin_alerts SET resolved_utc=?
+                WHERE incident LIKE ? AND resolved_utc IS NULL AND last_seen_utc<=?
+            ''', (time, f'%:{kind}', time))
 
     def sources(self, report):
         sources = report.get('sources', {})
@@ -68,9 +94,13 @@ class AdminAlerts:
             detail = f'Lần kiểm tra tìm được {fields}/19 trường GFS.' if isinstance(fields, int) else 'Chưa đọc được chỉ mục GFS.'
             self.add('gfs', timestamp(gfs['checked_at']), 'GFS chưa đủ trường đầu vào', detail,
                      'Kiểm tra kết nối và giờ công bố chu kỳ GFS 00 UTC. Sau đó kiểm tra nguồn lại.')
+        elif gfs.get('status') == 'ok':
+            self.resolve('gfs', timestamp(gfs['checked_at']))
         vrain = sources.get('vrain', {})
         channels = vrain.get('channels', {})
         if vrain.get('status') != 'error' and not any(item.get('status') == 'error' for item in channels.values()):
+            if vrain.get('status') == 'ok':
+                self.resolve('vrain', timestamp(vrain['checked_at']))
             return
         statuses = [item.get('http_status') for item in channels.values()] or [vrain.get('http_status')]
         if channels:

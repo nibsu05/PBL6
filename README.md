@@ -1,5 +1,7 @@
 # PBL6 — dự báo lượng mưa tại nhiều trạm
 
+[Chạy demo trên máy khác với PBL6_WEB_DATA.zip](demo/station_map/README.md#chạy-bản-phát-lại-trên-máy-khác) · [Mở bản phát lại mưa lớn sau khi khởi động](http://127.0.0.1:8766/?issue=heavy_observed&lead=h1&scope=all)
+
 **Bản đồ chung 1–6 giờ và Ngày 1–3.** Hai nhánh có 57 trạm chung, cực ngắn thêm 22 trạm. Web tô xã, phường cho cả chín kỳ và có tùy chọn toàn bộ trạm theo hạn. [Báo cáo chi tiết và so sánh trên cùng 57 trạm](reports/station_forecast_unified_2026_11_24/BAO_CAO_CHI_TIET.md) · [Web cục bộ](http://127.0.0.1:8766/).
 
 **Hoàn thiện tại Đà Nẵng.** Bản Word mới lưu cục bộ tại `data/operational/pbl6_bao_cao_cuoi_ky_2026_11_24/PBL6_BAO_CAO_CUOI_KY_DA_NANG.docx`. [Thiết kế hệ thống và trạng thái Vrain](reports/danang_system_2026_11_24/THIET_KE_HE_THONG.md) có sáu sơ đồ. [So sánh mô hình](reports/danang_system_2026_11_24/SO_SANH_MO_HINH.md) có thêm GRU cho 1–6 giờ và Bi-LSTM cho 1–3 ngày trên đúng các mẫu 2025. Bản đồ giữ LightGBM R cho giờ và LightGBM B cho ngày.

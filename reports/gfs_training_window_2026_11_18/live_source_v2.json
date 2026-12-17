@@ -1,0 +1,12 @@
+{
+  "version": "paged_vrain_reports_completed_hours",
+  "scope": "Live transport and timestamp parsing for the existing 19:00 daily model bundle.",
+  "original_live_reader_sha256": "87abeffe708e0e7cdc93458f7b36e9d0974afab7066fdbab7f3ddc840476a56c",
+  "reader_sha256": "a26ca8395671a0905743cf1ce5d28808911210db7ccad2aebb907a7f570caa27",
+  "reader_dependencies": {
+    "src/gfs_window_runtime.py": "0f39642d01229aacfbe4b6be833779a6452ed67f1d86b3c4c4ff4e3e66eb81ab",
+    "src/vrain_station_hours.py": "3ad246340244209e0268dc5e4348a06e577e5ed6e9586631f50bd3e83baf640e",
+    "src/vrain_station_identity.py": "13d04b537d7e7d017e2cbf37f358fa4fe0099db0a68b7209bbbbacefb541947f",
+    "src/vrain_download.py": "efd04df90eff7100d3daf3534fdaba435ef4e177b150b62e60a7a7496af9c533"
+  }
+}

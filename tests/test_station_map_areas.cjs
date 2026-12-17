@@ -4,7 +4,16 @@ const {strictEqual, deepStrictEqual} = require("node:assert");
 const {test} = require("node:test");
 global.window = {};
 require("../demo/station_map/areas.js");
-const {prepareAreas, summarizeArea, simplifyName} = window.PBL6Areas;
+const {prepareAreas, summarizeArea, simplifyName, outlineMask} = window.PBL6Areas;
+
+test("focus mask preserves the exterior, city holes and outlying components", () => {
+  const main = [[107, 16], [108, 16], [108, 17], [107, 16]];
+  const hole = [[107.2, 16.2], [107.3, 16.2], [107.3, 16.3], [107.2, 16.2]];
+  const island = [[110, 16], [111, 16], [111, 17], [110, 16]];
+  const geometry = outlineMask({type: "MultiPolygon", coordinates: [[main, hole], [island]]});
+  strictEqual(geometry.type, "Polygon");
+  deepStrictEqual(geometry.coordinates.slice(1), [main, hole, island]);
+});
 
 test("polygon assignment respects holes, islands and ambiguous boundaries", () => {
   const square = (x1, y1, x2, y2) => [[x1,y1], [x2,y1], [x2,y2], [x1,y2], [x1,y1]];

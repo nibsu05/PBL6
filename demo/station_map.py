@@ -1,11 +1,13 @@
 """Loopback-only rainfall app with a private account and forecast verification."""
 
 import argparse
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
 import sqlite3
 import sys
+from threading import Event, Thread
 from urllib.parse import parse_qs, urlsplit
 
 
@@ -13,7 +15,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from demo.station_map_accounts import AccountExists, Accounts
 from demo.station_map_forecast import export_period, station_forecasts
+from demo.station_map_live import timestamp
 from demo.station_map_nowcast import REPLAY, nowcast_replay
+from demo.station_map_rain_history import rain_history
 from demo.station_map_status import SourceMonitor, available_forecasts, export_csv, forecast_payload, verification_payload
 
 
@@ -28,14 +32,18 @@ ROUTES = {
     '/explore.css': (STATIC / 'explore.css', 'text/css; charset=utf-8'),
     '/areas.css': (STATIC / 'areas.css', 'text/css; charset=utf-8'),
     '/map.js': (STATIC / 'map.js', 'application/javascript; charset=utf-8'),
+    '/timeline.js': (STATIC / 'timeline.js', 'application/javascript; charset=utf-8'),
     '/areas.js': (STATIC / 'areas.js', 'application/javascript; charset=utf-8'),
     '/api/areas': (WARD_BOUNDARIES, 'application/geo+json; charset=utf-8'),
+    '/api/area-outline': (WARD_BOUNDARIES.with_name('danang-outline.geojson'), 'application/geo+json; charset=utf-8'),
     '/portal.css': (STATIC / 'portal.css', 'text/css; charset=utf-8'),
     '/portal.js': (STATIC / 'portal.js', 'application/javascript; charset=utf-8'),
     '/dashboard.js': (STATIC / 'dashboard.js', 'application/javascript; charset=utf-8'),
 }
-MEMBER_APIS = ('/api/status', '/api/verification', '/api/export.csv', '/api/export-forecast.csv', '/api/admin/alerts')
+MEMBER_APIS = ('/api/status', '/api/verification', '/api/export.csv', '/api/export-forecast.csv',
+               '/api/admin/alerts', '/api/admin/run-stations')
 AUTH_COMMANDS = ('/api/account/setup', '/api/account/login', '/api/account/logout')
+ALERT_COMMANDS = ('/api/admin/alerts/read', '/api/admin/alerts/delete')
 
 
 class MapHandler(BaseHTTPRequestHandler):
@@ -98,6 +106,8 @@ class MapHandler(BaseHTTPRequestHandler):
                 self.reply_json(forecast_payload(available_forecasts(), bool(user)))
             elif path == '/api/forecast':
                 self.reply_json(station_forecasts(bool(user), self.server.monitor.hourly))
+            elif path == '/api/rain-history':
+                self.reply_json(rain_history(self.server.monitor.hourly))
             elif path == '/api/nowcast-replay':
                 self.reply_json(nowcast_replay(REPLAY, bool(user)))
             elif path == '/api/status':
@@ -107,6 +117,19 @@ class MapHandler(BaseHTTPRequestHandler):
             elif path == '/api/admin/alerts':
                 summary = parse_qs(requested.query).get('summary') == ['1']
                 self.reply_json(self.server.monitor.alert_inbox(summary))
+            elif path == '/api/admin/run-stations':
+                query = parse_qs(requested.query)
+                branch = query.get('branch', [''])[0]
+                now = datetime.now(timezone.utc)
+                try:
+                    issue = timestamp(query.get('at', [''])[0])
+                    if (branch not in ('hourly', 'daily') or not now - timedelta(days=8) <= issue <= now
+                            or issue.minute or issue.second or issue.microsecond):
+                        raise ValueError('Run outside the dashboard range')
+                except ValueError:
+                    self.reply_json({'error': 'invalid_request'}, 400)
+                else:
+                    self.reply_json({'stations': self.server.monitor.run_stations(branch, issue, now)})
             elif path == '/api/export.csv':
                 query = parse_qs(requested.query)
                 try:
@@ -149,7 +172,7 @@ class MapHandler(BaseHTTPRequestHandler):
             self.reply_json({'error': 'local_access_only'}, 403)
             return
         path = urlsplit(self.path).path
-        if path not in (*AUTH_COMMANDS, '/api/source-check', '/api/admin/alerts/read'):
+        if path not in (*AUTH_COMMANDS, *ALERT_COMMANDS, '/api/source-check'):
             self.reply_json({'error': 'not_found'}, 404)
             return
         if self.headers.get_content_type() != 'application/json':
@@ -160,19 +183,24 @@ class MapHandler(BaseHTTPRequestHandler):
         except (ValueError, OSError):
             self.reply_json({'error': 'invalid_request'}, 400)
             return
-        if path in ('/api/source-check', '/api/admin/alerts/read'):
+        if path in ('/api/source-check', *ALERT_COMMANDS):
             if not self.user():
                 self.reply_json({'error': 'login_required'}, 401)
-            elif path == '/api/admin/alerts/read':
+            elif path in ALERT_COMMANDS:
+                bulk = 'all' if path.endswith('/read') else 'all_read'
                 identifier = body.get('id')
-                if body.keys() == {'all'} and body['all'] is True:
+                if body.keys() == {bulk} and body[bulk] is True:
                     identifier = None
-                elif type(identifier) is not int or not 0 < identifier < 2**63:
+                elif body.keys() != {'id'} or type(identifier) is not int or not 0 < identifier < 2**63:
                     self.reply_json({'error': 'invalid_request'}, 400)
                     return
                 try:
-                    self.server.monitor.alerts.mark_read(identifier)
-                    self.reply_json(self.server.monitor.alerts.inbox(summary=True))
+                    inbox = self.server.monitor.alerts
+                    if path.endswith('/read'):
+                        inbox.mark_read(identifier)
+                    else:
+                        inbox.delete_read(identifier)
+                    self.reply_json(inbox.inbox())
                 except sqlite3.Error:
                     self.reply_json({'error': 'data_unavailable'}, 503)
             elif self.server.monitor.start_check():
@@ -228,11 +256,16 @@ def main():
     with ThreadingHTTPServer(('127.0.0.1', args.port), MapHandler) as server:
         server.accounts = Accounts(state / 'accounts.sqlite')
         server.monitor = SourceMonitor(state)
+        stop = Event()
+        watcher = Thread(target=server.monitor.watch, args=(stop,), daemon=True)
+        watcher.start()
         print(f'http://127.0.0.1:{server.server_port}/', flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:
             pass
+        finally:
+            stop.set()
 
 
 if __name__ == '__main__':

@@ -15,6 +15,7 @@
           integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
   <script defer src="/portal.js"></script>
   <script defer src="/areas.js"></script>
+  <script defer src="/timeline.js"></script>
   <script defer src="/map.js"></script>
 </head>
 <body class="map-page">
@@ -23,10 +24,6 @@
       <p id="map-loading" role="status">Đang mở bản đồ mưa…</p>
     </div>
     <header class="map-top">
-      <a class="map-brand" href="/">
-        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-        <span>Mưa Đà Nẵng <small>Dự báo theo giờ và theo ngày</small></span>
-      </a>
       <div class="map-account">
         <a class="map-nav" href="/dashboard" id="monitor-link" hidden>Theo dõi <span id="admin-badge" class="admin-count" hidden></span></a>
         <a class="map-login" id="account-link" href="/login">Đăng nhập</a>
@@ -42,16 +39,14 @@
         <button id="tools-toggle" class="map-tool" type="button" aria-controls="tools-panel" aria-expanded="false">
           <span class="menu-icon" aria-hidden="true"></span> Công cụ
         </button>
-        <button id="fit-map" class="map-tool" type="button">Xem toàn vùng</button>
         <button id="rain-toggle" class="map-tool rain-toggle" type="button" aria-controls="rain-panel" aria-expanded="false" hidden>
-          Nơi có mưa <span id="rain-count" aria-hidden="true"></span>
+          <span id="rain-toggle-label">Nơi có mưa</span> <span id="rain-count" aria-hidden="true"></span>
         </button>
       </div>
 
-      <div class="map-state" aria-live="polite">
-        <span id="map-mode" class="map-mode" data-mode="historical_replay">Phát lại lịch sử</span>
-        <span id="mode-date"></span>
-        <button id="latest-issue" type="button" class="map-latest" hidden>Xem lượt mới nhất</button>
+      <div id="map-extent" class="map-extent" role="group" aria-label="Phạm vi bản đồ" hidden>
+        <button type="button" data-extent="city" aria-pressed="true">Chỉ Đà Nẵng</button>
+        <button type="button" data-extent="full" aria-pressed="false">Bản đồ đầy đủ</button>
       </div>
 
       <aside id="tools-panel" class="map-panel tools-panel" aria-labelledby="tools-title" hidden>
@@ -144,7 +139,7 @@
           <button id="close-station" class="panel-close" type="button" aria-label="Đóng thông tin trạm">×</button>
         </div>
         <div id="station-detail" aria-live="polite"></div>
-        <figure id="station-chart" class="station-chart" aria-label="Lượng mưa dự báo tại trạm" hidden></figure>
+        <figure id="station-chart" class="station-chart" aria-label="Đối chiếu lượng mưa tại trạm" hidden></figure>
         <a class="map-secondary-link" id="station-verify" href="/dashboard" hidden>Xem thông tin đối chiếu →</a>
       </aside>
 
@@ -154,20 +149,24 @@
         <p id="legend-note"></p>
       </details>
 
-      <section class="map-panel map-timeline" aria-label="Thời gian dự báo">
-        <div class="history-head">
-          <strong id="history-title">Lượt phát</strong>
-          <button id="history-scope" class="history-scope" type="button">Ngày gần đây</button>
+      <button id="timeline-toggle" class="timeline-toggle" type="button" aria-controls="timeline-panel"
+              aria-expanded="false" aria-label="Mở lịch dự báo" title="Mở lịch dự báo">
+        <span class="timeline-icon" aria-hidden="true"></span>
+      </button>
+      <section id="timeline-panel" class="map-panel map-timeline" aria-label="Thanh thời gian" hidden>
+        <div class="timeline-head">
+          <span id="timeline-update" aria-live="polite"></span>
+          <button id="close-timeline" class="panel-close" type="button" aria-label="Đóng lịch dự báo">×</button>
         </div>
-        <div id="history-strip" class="history-strip" role="group" aria-label="Lịch bảy ngày trước"></div>
-        <div class="timeline-summary">
-          <h2 id="map-title">Lượng mưa dự báo · LightGBM</h2>
-          <p id="period" aria-live="polite"></p>
-          <p id="period-note"></p>
+        <div class="timeline-controls">
+          <button id="timeline-back" class="timeline-arrow" type="button" aria-label="Xem 7 ngày trước" title="Xem 7 ngày trước">‹</button>
+          <div id="timeline-track" class="timeline-track">
+            <div id="period-steps" class="timeline-steps" role="group" aria-label="Trượt để chọn thời gian"></div>
+            <span id="timeline-readout" class="timeline-readout" aria-hidden="true" hidden></span>
+          </div>
+          <button id="timeline-forward" class="timeline-arrow" type="button" aria-label="Về dự báo" title="Về dự báo" hidden>›</button>
         </div>
-        <input id="horizon-slider" class="horizon-slider" type="range" min="1" max="9" step="1" value="1"
-               aria-label="Chọn hạn dự báo">
-        <div id="period-steps" class="timeline-steps" role="group" aria-label="Chọn hạn dự báo"></div>
+        <p id="timeline-error" class="source-caption" role="status" hidden>Chưa đọc được mưa Vrain.</p>
       </section>
     </section>
   </main>

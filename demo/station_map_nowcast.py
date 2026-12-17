@@ -12,6 +12,8 @@ REPLAY = (Path(__file__).resolve().parents[1] / "data/operational/station_nowcas
           / "station_nowcast_replay_private.json")
 HOURLY = REPLAY.parents[1] / "station_map_web/hourly"
 ISSUE_DELAY = timedelta(minutes=15)
+HOURLY_RUN_DELAY = timedelta(minutes=5)
+HOUR = timedelta(hours=1)
 
 
 def hourly_display(state):
@@ -54,22 +56,121 @@ def hourly_truth(folder, index, now):
     return None
 
 
-def recent_hourly(state, now=None):
+def recent_hourly(state, now=None, *, include_previous=False):
     now = now or datetime.now(timezone.utc)
     first = (now - timedelta(days=8)).strftime("%Y%m%dT%H%M%SZ")
-    return [(p, index) for p in sorted((state / "issuances").glob("*"), reverse=True)
-            if p.name >= first and (index := hourly_index(p, now))]
+    records = []
+    for folder in sorted((state / "issuances").glob("*"), reverse=True):
+        older = folder.name < first
+        if older and not include_previous:
+            break
+        if index := hourly_index(folder, now):
+            if include_previous and read_hourly_forecast(folder, index) is None:
+                continue
+            records.append((folder, index))
+            if older:
+                break
+    return records
+
+
+def hourly_slots(state, now, schedule, records):
+    if not schedule or not schedule.get("registered_at"):
+        return []
+    registered = timestamp(schedule["registered_at"])
+    latest_hour = now.replace(minute=0, second=0, microsecond=0)
+    first = latest_hour - timedelta(hours=23)
+    lower = first.strftime("%Y%m%dT%H%M%S")
+    attempts = {}
+    for path in sorted((state / "history").glob("*.json")):
+        if path.name < lower:
+            continue
+        report = read_optional(path)
+        if report and report.get("issue_utc"):
+            attempts[report["issue_utc"]] = report
+    latest = read_optional(state / "latest.json") or {}
+    if latest.get("issue_utc"):
+        attempts[latest["issue_utc"]] = latest
+    by_hour = {index["issue_utc"]: (folder, index) for folder, index in records}
+    slots = []
+    for offset in range(24):
+        issue = first + timedelta(hours=offset)
+        deadline = issue + ISSUE_DELAY
+        key = issue.isoformat()
+        slot = dict(issue_utc=key, status="unscheduled", due=False,
+                    run_at_utc=(issue + HOURLY_RUN_DELAY).isoformat(), deadline_utc=deadline.isoformat())
+        attempt = attempts.get(key, {})
+        slot.update({name: attempt[name] for name in ("started_utc", "finished_utc", "reason", "error_type")
+                     if attempt.get(name)})
+        if key in by_hour:
+            folder, index = by_hour[key]
+            checked = hourly_truth(folder, index, now)
+            slot.update(status="recorded", due=now >= deadline, recorded_utc=index["recorded_utc"],
+                        available=index["stations"], expected=index["stations_expected"], received_utc=index["received_utc"],
+                        verified=bool(checked), truth_due_utc=index["truth_due_utc"])
+        elif registered < deadline and schedule.get("task_state") != "Disabled":
+            status = "pending" if now < deadline else "missed"
+            if attempt.get("status") in ("failed", "blocked", "skipped"):
+                status = attempt["status"]
+            slot.update(status=status, due=now >= deadline)
+        slots.append(slot)
+    return slots
+
+
+def hourly_gaps(records, now, schedule):
+    if not schedule or not schedule.get("registered_at") or schedule.get("task_state") == "Disabled":
+        return []
+    registered = timestamp(schedule["registered_at"])
+    start = (registered - ISSUE_DELAY).replace(minute=0, second=0, microsecond=0) + HOUR
+    due = (now - ISSUE_DELAY).replace(minute=0, second=0, microsecond=0)
+    horizon = now.replace(minute=0, second=0, microsecond=0) - 23 * HOUR
+    issued = {timestamp(index["issue_utc"]): index["recorded_utc"] for _, index in records}
+    gaps = []
+    for next_issue in [*sorted(issued), due + HOUR]:
+        if next_issue < start:
+            continue
+        last = min(next_issue - HOUR, due)
+        count = (last - start) // HOUR + 1
+        if count >= 2 and last >= horizon:
+            gaps.append(dict(first_issue_utc=start.isoformat(), last_issue_utc=last.isoformat(),
+                             count=count, recovered_utc=issued.get(next_issue)))
+        start = next_issue + HOUR
+    return gaps
 
 
 def hourly_status(state, now):
-    records = recent_hourly(state, now)
-    verified = next((truth for folder, index in records if (truth := hourly_truth(folder, index, now))), None)
-    last = records[0][1] if records else None
+    records = recent_hourly(state, now, include_previous=True)
+    recent = [(folder, index) for folder, index in records if timestamp(index["issue_utc"]) >= now - timedelta(days=8)]
+    verified = next((truth for folder, index in recent if (truth := hourly_truth(folder, index, now))), None)
+    last = recent[0][1] if recent else None
     fields = ("issue_utc", "recorded_utc", "received_utc", "stations", "stations_expected", "truth_due_utc")
-    return dict(schedule=read_optional(state / "schedule.json"), latest=read_optional(state / "latest.json"),
-                display_enabled=hourly_display(state), recent_issues=len(records),
-                last_recorded={field: last[field] for field in fields} if last else None,
+    schedule = read_optional(state / "schedule.json")
+    next_run = now.replace(minute=0, second=0, microsecond=0) + HOURLY_RUN_DELAY
+    if next_run <= now:
+        next_run += HOUR
+    scheduled = schedule and schedule.get("registered_at") and schedule.get("task_state") != "Disabled"
+    return dict(schedule=schedule, latest=read_optional(state / "latest.json"),
+                display_enabled=hourly_display(state), recent_issues=len(recent),
+                next_run_utc=next_run.isoformat() if scheduled else None,
+                slots=hourly_slots(state, now, schedule, recent), gaps=hourly_gaps(records, now, schedule),
+                last_recorded={field: last.get(field) for field in (*fields, "alert_research")} if last else None,
                 last_verified={k: verified[k] for k in ("issue_utc", "verified_utc", "observed_cells")} if verified else None)
+
+
+def read_hourly_forecast(folder, index):
+    try:
+        raw = (folder / "forecast_private.json").read_bytes()
+        if hashlib.sha256(raw).hexdigest() != index.get("forecast_sha256"):
+            return None
+        data = json.loads(raw)
+        if (data["schema_version"] != 1 or data["issue_time"] != index["issue_utc"]
+                or data["valid_until"] != index["truth_due_utc"]):
+            return None
+        roster = {s["id"] for s in data["stations"]}
+        if len(roster) != len(data["stations"]) or not set(data["by_station"]) <= roster:
+            return None
+        return data if data["by_station"] and len(data["by_station"]) == index["stations"] else None
+    except (OSError, KeyError, TypeError, ValueError):
+        return None
 
 
 def live_hourly(state, authenticated, now=None):
@@ -78,19 +179,11 @@ def live_hourly(state, authenticated, now=None):
     now = now or datetime.now(timezone.utc)
     stations, issues = {}, []
     for folder, index in recent_hourly(state, now):
+        data = read_hourly_forecast(folder, index)
+        if data is None:
+            continue
         try:
-            raw = (folder / "forecast_private.json").read_bytes()
-            if hashlib.sha256(raw).hexdigest() != index.get("forecast_sha256"):
-                continue
-            data = json.loads(raw)
-            if (data["schema_version"] != 1 or data["issue_time"] != index["issue_utc"]
-                    or data["valid_until"] != index["truth_due_utc"]):
-                continue
             roster = {s["id"]: s for s in data["stations"]}
-            if len(roster) != len(data["stations"]) or not set(data["by_station"]) <= roster.keys():
-                continue
-            if not data["by_station"] or len(data["by_station"]) != index["stations"]:
-                continue
             truth = hourly_truth(folder, index, now) if authenticated else None
             observed = (truth or {}).get("by_station", {})
             rows = {sid: dict(forecasts=row["forecasts"], **({"observed": observed.get(sid)} if authenticated else {}))

@@ -1,6 +1,12 @@
 # PBL6 — bối cảnh hiện hành cho agent
 
-Cập nhật 24/11/2026. Đọc file này trước, rồi `KE_HOACH_DU_AN.md` và `project_plan_v2.md`. Người dùng bắt đầu từ `README.md`.
+Cập nhật 25/11/2026. Đọc file này trước, rồi `KE_HOACH_DU_AN.md` và `project_plan_v2.md`. Người dùng bắt đầu từ `README.md`.
+
+## Cảnh báo mưa giờ, bản đồ tập trung và kiểm chứng theo lịch
+
+Ngày 25/11 lúc 06h35 đã tính bù hai kỳ kết thúc 26/11 và 27/11 cho 57 trạm. Dùng chu kỳ GFS 07h và đầu vào Vrain đến 18h ngày 24/11. Lưu trong `gfs_training_window_2026_11_18/live/supplemental/` ở vùng dữ liệu, gắn đúng thời điểm tính. Web ưu tiên lượt phát đúng lịch cho từng kỳ. Mũi tên trái mở tổng mưa Vrain bảy ngày tại bản đồ mà khách cũng xem được.
+
+[Thử nghiệm ngân sách báo động](reports/station_nowcast_alerts_2026_11_24/KET_QUA.md) khớp số lượt báo trên 2023. Ở Giờ 6 hồi cứu 2025, đổi ngưỡng lượng tăng POD 8,6% → 33,6%, với 10.763 lượt báo nhầm tăng thêm. LightGBM xác suất cho POD 32,1% và hai khoảng chênh lệch POD 2024/2025 còn chứa 0. Tác vụ giờ ghi các ứng viên cùng lần phát trong kho nội bộ để chấm sau khi có Vrain. Web có lựa chọn Chỉ Đà Nẵng/Bản đồ đầy đủ, biểu đồ dự báo và thực đo tại trạm, cùng lịch 24 mốc giờ. Nhánh ngày ghi B/GFS/MOS và N0/N1. Tác vụ dùng [phiên bản đọc Vrain phục vụ live](reports/gfs_training_window_2026_11_18/live_source_v2.json) đã đối chiếu với khóa mô hình gốc.
 
 ## Hoàn thiện tại Đà Nẵng và so sánh kiến trúc
 
@@ -8,7 +14,7 @@ Người dùng ưu tiên Đà Nẵng. [Báo cáo bổ sung](reports/danang_syste
 
 **Vrain đã lấy lại được mưa giờ lúc 22h41 ngày 24/11.** Giao diện hiện tại dùng đường báo cáo phân trang dưới /d, thay các đường lấy chi tiết dưới /api từng thành công 16/11. Đường cũ trả trang HTML “Portal” với 404. Danh mục Đà Nẵng vẫn 200. Hai ngày đối chiếu khớp 4.008 giá trị mưa giờ. Một mã trạm đổi, kiểm được qua UUID, số sê-ri và tọa độ. Tác vụ thu, kiểm tra và đối chiếu dùng chung bộ đọc mới. Bản mưa bổ sung 16–24/11 trong `data/operational/vrain_recent_danang_2026_11_24/` có 18.216 giá trị hợp lệ và 84 trạm ở mốc 19h 24/11. Việc tiếp theo theo lịch là kiểm tra dữ liệu đến trước giờ phát. Xem [bằng chứng và giới hạn vận hành](reports/danang_system_2026_11_24/THIET_KE_HE_THONG.md#khi-nguồn-thiếu-hệ-thống-xử-lý-thế-nào).
 
-**Đã triển khai thí điểm 1–6 giờ.** 216 mốc hồi cứu có 75–78/79 trạm đủ 24 giờ liên tục. Bộ đọc chung lấy các giờ đã chốt trong báo cáo phân trang của Vrain. Tác vụ Windows PBL6-HourlyRainfall chạy phút 05 mỗi giờ, lưu trước phút 15, dùng LightGBM R, Bi-LSTM R và mốc giữ mưa. Lượt mốc 23h ngày 24/11 ghi lúc 23h09:34 cho 77/79 trạm trong `data/operational/station_map_web/hourly/`. Trang Theo dõi đọc nhật ký và có bước đối chiếu sau sáu giờ. Chế độ thử giữ `display.enabled=false` để đo độ trễ 2–3 ngày. Bản đồ theo dõi mốc mới nhất riêng cho từng nhóm kỳ khi dùng chế độ Mới nhất. [Kiểm tra và vận hành](demo/station_map/README.md#thí-điểm-dự-báo-16-giờ).
+**Đã bật trên web tại máy dự án dự báo 1–6 giờ theo lịch.** 216 mốc hồi cứu có 75–78/79 trạm đủ 24 giờ liên tục. Bộ đọc chung lấy các giờ đã chốt trong báo cáo phân trang của Vrain. Tác vụ Windows PBL6-HourlyRainfall chạy phút 05 mỗi giờ, lưu trước phút 15, dùng LightGBM R, Bi-LSTM R và mốc giữ mưa. Lượt mốc 23h ngày 24/11 và lượt 00h ngày 25/11 đều có 77/79 trạm. Lượt 00h ghi lúc 00h05:10, có kèm ứng viên cảnh báo để chấm sau khi Vrain có nhãn. Thanh thời gian dùng đúng kỳ hiệu lực, khóa ô thiếu số. [Kiểm tra và vận hành](demo/station_map/README.md#thí-điểm-dự-báo-16-giờ).
 
 ## Bản đồ chung và báo cáo chi tiết hai nhánh
 

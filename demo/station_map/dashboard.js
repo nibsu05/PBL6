@@ -10,6 +10,12 @@
     timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit",
     hour: "2-digit", minute: "2-digit", hour12: false,
   });
+  const hours = new Intl.DateTimeFormat("vi-VN", {
+    timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  });
+  const dates = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit",
+  });
   const modelStyles = {
     B: {name: "LightGBM B", color: "var(--series-lightgbm)"},
     GFS: {name: "GFS", color: "var(--series-gfs)"},
@@ -21,6 +27,9 @@
   let updatingResults = false;
   let inboxSignature;
   let checkingInbox = false;
+  let writingInbox = false;
+  let selectedRun;
+  const ledgers = {hourly: [], daily: []};
   let pollAfterProbe;
   const query = new URLSearchParams(location.search);
   if ([1, 2, 3].includes(Number(query.get("day")))) day = Number(query.get("day"));
@@ -42,14 +51,36 @@
     get(id).hidden = !message;
   }
 
+  const runLabels = {recorded: "Đã phát", missed: "Vắng lượt", blocked: "Thiếu nguồn", failed: "Lỗi",
+    skipped: "Quá hạn", pending: "Đang chờ", unscheduled: "Chưa đặt lịch", running: "Đang chạy",
+    interrupted: "Gián đoạn"};
+  const runReasons = {
+    incomplete_24h_history: "Thiếu chuỗi mưa 24 giờ liên tục",
+    vrain_session: "Phiên Vrain cần làm mới",
+    late_source: "Số đo về sau hạn lưu dự báo",
+    outside_hourly_window: "Tác vụ bắt đầu sau hạn lưu",
+    hourly_source_or_inference_error: "Thu dữ liệu hoặc tính dự báo gặp lỗi",
+    hourly_job_error: "Lượt chạy giờ gặp lỗi",
+    vrain_unavailable: "Vrain chưa trả dữ liệu dùng được",
+    vrain_18h_pending: "Chưa có đủ mưa trạm tới 18:00",
+    gfs_unavailable: "Chưa đủ trường GFS",
+    outside_forecast_window: "Tác vụ chạy ngoài khung thu đầu vào",
+    issue_record_error: "Thu đầu vào hoặc lưu dự báo gặp lỗi",
+    job_timeout: "Tác vụ đã quá thời gian",
+    job_error: "Lượt chạy gặp lỗi",
+  };
+
   function renderAdminAlerts(data) {
     const signature = JSON.stringify(data);
     if (signature === inboxSignature) return;
     inboxSignature = signature;
-    const label = get("admin-unread");
-    label.hidden = !data.unread;
-    label.textContent = data.unread + " chưa đọc";
+    for (const id of ["admin-unread", "overview-unread"]) {
+      const label = get(id);
+      label.hidden = !data.unread;
+      label.textContent = data.unread + " chưa đọc";
+    }
     get("alerts-read-all").hidden = !data.unread;
+    get("alerts-delete-read").hidden = !data.has_read;
     const list = get("alert-items");
     list.replaceChildren();
     for (const item of data.items) {
@@ -60,22 +91,28 @@
       const when = add(heading, "time", time(item.last_seen_utc) + " (VN)" +
         (item.occurrences > 1 ? " · " + item.occurrences + " lần ghi nhận" : ""));
       when.dateTime = item.last_seen_utc;
-      if (!item.read_utc) {
-        const button = add(card, "button", "Đã đọc", "action");
-        button.type = "button";
-        button.addEventListener("click", () => markAlerts({id: item.id}));
+      const action = item.read_utc ? "Xóa" : "Đã đọc";
+      const button = add(card, "button", action, "action");
+      button.type = "button";
+      button.setAttribute("aria-label", action + " · " + item.title);
+      button.addEventListener("click", () => updateAlerts(item.read_utc ? "delete" : "read", {id: item.id}));
+      const detail = item.detail.replace(/[a-z]+(?:_[a-z0-9]+)+/g, (code) => runReasons[code] || code);
+      add(card, "p", detail);
+      if (item.resolved_utc) {
+        const recovered = add(card, "p", "Đã khôi phục · " + time(item.resolved_utc), "alert-recovered");
+        recovered.dataset.status = "ok";
       }
-      add(card, "p", item.detail);
       add(card, "p", item.action);
     }
     notify(data.items.length ? "" : "Chưa có thông báo.", "alerts-feedback");
   }
 
   async function refreshAdminAlerts() {
-    if (checkingInbox) return;
+    if (checkingInbox || writingInbox) return;
     checkingInbox = true;
     try {
-      renderAdminAlerts(await api("/api/admin/alerts"));
+      const result = await api("/api/admin/alerts");
+      if (!writingInbox) renderAdminAlerts(result);
     } catch (error) {
       if (error.status === 401) window.location.replace("/login");
       else notify("Chưa đọc được hộp thông báo. Trang sẽ thử lại.", "alerts-feedback");
@@ -84,23 +121,30 @@
     }
   }
 
-  async function markAlerts(body) {
+  async function updateAlerts(action, body) {
+    if (writingInbox) return;
+    writingInbox = true;
     try {
-      await send("/api/admin/alerts/read", body);
-      await refreshAdminAlerts();
+      renderAdminAlerts(await send("/api/admin/alerts/" + action, body));
     } catch (error) {
       if (error.status === 401) window.location.replace("/login");
-      else notify("Chưa lưu được trạng thái đã đọc. Hãy thử lại.", "alerts-feedback");
+      else notify("Chưa cập nhật được thông báo. Hãy thử lại.", "alerts-feedback");
+    } finally {
+      writingInbox = false;
     }
   }
 
-  function sourceCard(title, status, label, facts) {
-    const card = add(get("source-cards"), "article", undefined, "card source-card");
+  function sourceCard(container, title, status, label, facts) {
+    const card = add(get(container), "article", undefined, "card source-card");
     const header = add(card, "div", undefined, "source-heading");
     add(header, "h3", title);
     const badge = add(header, "span", label, "status-badge");
     badge.dataset.status = status;
-    const list = add(card, "dl", undefined, "source-facts");
+    addFacts(card, facts, "source-facts");
+  }
+
+  function addFacts(container, facts, className) {
+    const list = add(container, "dl", undefined, className);
     for (const [name, value] of facts) {
       const fact = add(list, "div");
       add(fact, "dt", name);
@@ -155,40 +199,163 @@
     return channel.http_status ? "HTTP " + channel.http_status : "Lấy dữ liệu lỗi";
   }
 
-  function renderHourly(hourly) {
-    if (!hourly?.schedule && !hourly?.last_recorded) return;
-    const {last_recorded: last, last_verified: truth, latest} = hourly;
-    const reasons = {
-      incomplete_24h_history: "Chờ đủ 24 giờ đo",
-      vrain_session: "Phiên Vrain cần làm mới",
-      late_source: "Số đo về sau hạn lưu",
-      outside_hourly_window: "Chạy sau khung thu",
-      hourly_source_or_inference_error: "Thu dữ liệu hoặc suy luận gặp lỗi",
-      hourly_job_error: "Lượt chạy gặp lỗi",
-    };
-    const result = latest ? reasons[latest.reason] ??
-      (["recorded", "already_recorded"].includes(latest.status) ? "Đã ghi dự báo" : "Chờ lượt thử") : "Chưa chạy";
-    sourceCard("Dự báo 1–6 giờ", hourly.display_enabled ? "ok" : "waiting",
-               hourly.display_enabled ? "Đang hiển thị" : "Đang thí điểm", [
-      ["Lịch trên máy", hourly.schedule ? "Phút 05 mỗi giờ · lưu trước phút 15" : "Chưa đăng ký"],
-      ["Trạng thái lượt gần nhất", result + (latest ? " · " + time(latest.started_utc) : "")],
-      ["Mốc dữ liệu", time(last?.issue_utc)],
-      ["Giờ nhận Vrain", time(last?.received_utc)],
-      ["Giờ ghi dự báo", time(last?.recorded_utc)],
-      ["Trạm đủ đầu vào", last ? last.stations + " / " + last.stations_expected : "Chưa ghi nhận"],
-      ["Số lượt đã lưu trong 8 ngày", hourly.recent_issues],
-      ["Đối chiếu", truth ? time(truth.issue_utc) + " · " + truth.observed_cells + " cặp có thực đo"
-                  : last ? "Chờ thực đo đến " + time(last.truth_due_utc) : "Chờ lượt ghi đầu tiên"],
+  function renderOverview(data) {
+    get("operation-cards").replaceChildren();
+    const {hourly, daily} = data;
+    const {last_recorded: last, last_verified: truth} = hourly;
+    const gap = hourly.gaps.at(-1);
+    const hourDue = hourly.slots.filter((slot) => slot.due).at(-1);
+    const hourMissed = hourDue && hourDue.status !== "recorded";
+    const hourBadge = gap && !gap.recovered_utc ? ["error", "Gián đoạn"]
+      : hourMissed ? ["waiting", runLabels[hourDue.status]]
+      : gap ? ["ok", "Đã khôi phục"]
+      : last ? (last.stations < last.stations_expected ? ["waiting", "Thiếu trạm"] : ["ok", "Đã phát"])
+      : ["waiting", "Chờ lượt phát"];
+    sourceCard("operation-cards", "Dự báo 1–6 giờ", ...hourBadge, [
+      ["Mốc đã lưu gần nhất", last ? `${time(last.issue_utc)} · ${last.stations}/${last.stations_expected} trạm` : "Chưa ghi nhận"],
+      ...(gap ? [["Gián đoạn gần nhất", `${gap.count} mốc · ${time(gap.first_issue_utc)} → ${time(gap.last_issue_utc)}`]] : []),
+      ["Lượt chạy kế tiếp", time(hourly.next_run_utc)],
+      ["Đối chiếu gần nhất", truth ? `${time(truth.issue_utc)} · ${truth.observed_cells} cặp` : "Chờ thực đo"],
     ]);
+
+    const day = daily.slots.filter((slot) => !["pending", "running", "unscheduled"].includes(slot.status)).at(-1);
+    const dayBadge = !day ? ["waiting", "Chờ lượt 19:00"]
+      : day.status !== "recorded" ? ["error", runLabels[day.status]]
+      : day.available < day.expected ? ["waiting", "Thiếu trạm"] : ["ok", "Đúng lịch"];
+    const periods = daily.map_periods;
+    const dayAvailability = [["prospective", "Đúng lịch"], ["supplemental", "Tính bù"], ["missing", "Chưa có"]]
+      .map(([mode, label]) => {
+        const ends = periods.filter((period) => period.mode === mode).map((period) => dates.format(new Date(period.end_utc)));
+        return ends.length ? `${label} ${ends.join(", ")}` : "";
+      }).filter(Boolean).join(" · ");
+    sourceCard("operation-cards", "Dự báo 1–3 ngày", ...dayBadge, [
+      ["Lượt theo lịch gần nhất", day ? `${time(day.issue_utc)} · ${runLabels[day.status]}` : "Chưa đến hạn"],
+      ["Kỳ kết thúc trên bản đồ", dayAvailability],
+      ["Lượt thu kế tiếp", time(daily.next_run_utc)],
+    ]);
+
+    const gfs = data.sources.gfs;
+    const cycleMatches = gfs?.cycle && Date.parse(gfs.cycle) === Date.parse(daily.expected_gfs_cycle_utc);
+    const needed = cycleMatches && gfs.status === "ok";
+    const gfsStatus = needed ? ["ok", "GFS có trường cần"] : ["waiting", "Chờ chu kỳ GFS"];
+    sourceCard("operation-cards", "Dữ liệu đầu vào", ...gfsStatus, [
+      ["Mưa Vrain mới nhất", time(data.last_vrain_hour)],
+      ["Mốc mưa cần cho lượt ngày", time(daily.expected_vrain_cutoff_utc)],
+      ["Chu kỳ GFS cần cho lượt kế tiếp", time(daily.expected_gfs_cycle_utc) + " (VN)"],
+      ["Chu kỳ GFS đã kiểm tra", gfs?.cycle ? `${time(gfs.cycle)} · ${gfs.fields ?? 0}/19 trường` : "Chưa ghi nhận"],
+    ]);
+  }
+
+  function updatePressedSlot() {
+    for (const button of document.querySelectorAll(".run-ledger button[data-issue]")) {
+      button.setAttribute("aria-pressed", String(selectedRun?.branch === button.dataset.branch
+        && selectedRun.issue === button.dataset.issue));
+    }
+  }
+
+  function renderLedger(branch, slots) {
+    ledgers[branch] = slots;
+    get(branch + "-ledger").hidden = !slots.length;
+    const due = slots.filter((slot) => slot.due);
+    const onTime = due.filter(({status}) => status === "recorded").length;
+    get(branch + "-ledger-summary").textContent = due.length
+      ? `${onTime}/${due.length} mốc đã phát đúng hạn · Giờ Việt Nam`
+      : "Chờ mốc đầu tiên đến hạn · Giờ Việt Nam";
+    const cells = get(branch + "-ledger-slots");
+    const signature = JSON.stringify(slots);
+    if (cells.dataset.signature === signature) return;
+    cells.dataset.signature = signature;
+    cells.replaceChildren();
+    for (const slot of slots) {
+      const cell = add(cells, "li");
+      const button = add(cell, "button");
+      button.type = "button";
+      button.dataset.branch = branch;
+      button.dataset.issue = slot.issue_utc;
+      button.dataset.status = slot.status === "recorded" && slot.available < slot.expected ? "partial" : slot.status;
+      button.disabled = slot.status === "unscheduled" && !slot.supplemental;
+      const format = branch === "hourly" ? hours : dates;
+      add(button, "time", format.format(new Date(slot.issue_utc))).dateTime = slot.issue_utc;
+      const label = slot.status === "recorded" ? `${slot.available}/${slot.expected} trạm` : runLabels[slot.status];
+      const text = label + (slot.supplemental && slot.status !== "recorded" ? " · Có tính bù" : "");
+      add(button, "span", text);
+      button.setAttribute("aria-label", `${time(slot.issue_utc)} · ${text}`);
+      button.addEventListener("click", () => {
+        selectedRun = {branch, issue: slot.issue_utc};
+        updatePressedSlot();
+        renderRunDetail();
+        get("run-detail-close").focus();
+      });
+    }
+    updatePressedSlot();
+  }
+
+  async function renderRunDetail() {
+    const panel = get("run-detail");
+    const slot = selectedRun && ledgers[selectedRun.branch].find((item) => item.issue_utc === selectedRun.issue);
+    panel.hidden = !slot;
+    if (!slot) {
+      delete panel.dataset.signature;
+      return;
+    }
+    const branch = selectedRun.branch;
+    const signature = branch + JSON.stringify(slot);
+    if (panel.dataset.signature === signature) return;
+    panel.dataset.signature = signature;
+    const title = branch === "hourly" ? "Lượt 1–6 giờ" : "Lượt 1–3 ngày";
+    get("run-detail-title").textContent = `${title} · ${time(slot.issue_utc)}`;
+    const content = get("run-detail-facts");
+    content.replaceChildren();
+    const facts = [["Trạng thái", runLabels[slot.status]], ["Theo lịch", time(slot.run_at_utc)],
+      ["Hạn lưu", time(slot.deadline_utc)], ["Bắt đầu", slot.started_utc ? time(slot.started_utc) : "Chưa có nhật ký"]];
+    if (slot.finished_utc) facts.push(["Kết thúc", time(slot.finished_utc)]);
+    if (slot.received_utc) facts.push(["Nhận dữ liệu Vrain", time(slot.received_utc)]);
+    if (slot.recorded_utc) {
+      facts.push(["Ghi dự báo", time(slot.recorded_utc)], ["Độ phủ", `${slot.available}/${slot.expected} trạm`],
+                 ["Đối chiếu", slot.verified ? "Đã có thực đo" : "Chờ số đo đến " + time(slot.truth_due_utc)]);
+    }
+    if (slot.status !== "recorded") {
+      const reason = runReasons[slot.reason] || (slot.status === "missed" ? (slot.started_utc
+        ? "Chưa tìm thấy tệp dự báo hợp lệ sau lần chạy" : "Chưa có nhật ký tác vụ cho mốc này") : "");
+      if (reason) facts.push(["Chi tiết", reason]);
+    }
+    const late = slot.supplemental;
+    if (late) facts.push(["Bản tính bù", `${time(late.recorded_utc)} · ${late.available}/${slot.expected} trạm · Kết thúc ${late.end_times.map((end) => dates.format(new Date(end))).join(", ")}`]);
+    addFacts(content, facts, "run-detail-grid");
+    if (slot.id || late) {
+      const link = add(content, "a", "Mở trên bản đồ", "action");
+      link.href = "/?" + new URLSearchParams({issue: slot.id || late.id, lead: "d1"});
+    }
+    const coverage = slot.available ?? late?.available;
+    if (!(coverage < slot.expected)) return;
+    const pending = add(content, "p", "Đang đọc danh sách trạm thiếu…", "subtle");
+    try {
+      const params = new URLSearchParams({branch, at: slot.issue_utc});
+      const result = await api("/api/admin/run-stations?" + params);
+      if (panel.dataset.signature !== signature) return;
+      pending.textContent = result.stations.length ? "Trạm thiếu và mốc đo gần nhất trong dữ liệu của lượt" : "Chưa đọc được danh sách trạm thiếu.";
+      if (!result.stations.length) return;
+      const list = add(content, "ul", undefined, "run-missing");
+      for (const station of result.stations) {
+        add(list, "li", `${station.name} (${station.id}) · ${station.last_hour ? time(station.last_hour) : "Chưa có số đo hợp lệ trong bản thu"}`);
+      }
+    } catch (error) {
+      if (error.status === 401) window.location.replace("/login");
+      if (panel.dataset.signature === signature) pending.textContent = "Chưa đọc được danh sách trạm thiếu.";
+    }
   }
 
   function renderStatus(data) {
     const {gfs, vrain} = data.sources;
     const forecast = data.last_recorded_issue;
+    renderOverview(data);
+    renderLedger("hourly", data.hourly.slots);
+    renderLedger("daily", data.daily.slots);
+    renderRunDetail();
     renderDaily(data.daily, forecast);
     get("source-cards").replaceChildren();
-    get("status-refresh").textContent = "Trạng thái lúc " + time(data.checked_at) + " (VN). Bảng đọc lại mỗi 30 giây.";
-    sourceCard("GFS · Khí tượng dự báo", gfs?.status ?? "unknown",
+    get("status-refresh").textContent = "Cập nhật " + time(data.checked_at) + " (VN)";
+    sourceCard("source-cards", "GFS · Khí tượng dự báo", gfs?.status ?? "unknown",
                gfs?.status === "ok" ? (gfs.kind === "decode" ? "Đã tải và giải mã" : "Đủ chỉ mục") :
                  gfs?.status === "error" ? "Lấy dữ liệu lỗi" : "Chưa kiểm tra", [
       ["Lần kiểm tra gần nhất", time(gfs?.checked_at)],
@@ -197,7 +364,7 @@
       ["Lần giải mã dữ liệu đầy đủ", data.last_gfs_decode
         ? time(data.last_gfs_decode.checked_at) + " · " + data.last_gfs_decode.stations + " trạm" : "Chưa ghi nhận"],
     ]);
-    sourceCard("Vrain · Mưa tại trạm", vrain?.status ?? "unknown",
+    sourceCard("source-cards", "Vrain · Mưa tại trạm", vrain?.status ?? "unknown",
                vrain?.status === "ok" ? "Có số đo" : vrain?.status === "error"
                  ? (vrain.http_status ? "Lỗi HTTP " + vrain.http_status : "Lấy dữ liệu lỗi")
                  : vrain?.status === "waiting" ? "Chờ số đo" : "Chưa kiểm tra", [
@@ -210,14 +377,6 @@
       ["Số trạm có giá trị trả về", vrain?.stations ?? "Chưa rõ"],
       ["Giờ có số đo mới nhất trong lần kiểm tra", time(vrain?.last_hour)],
     ]);
-    sourceCard("Lần phát dự báo", forecast ? "ok" : "waiting",
-               forecast ? "Có lượt đã ghi" : "Đang phát lại lịch sử", [
-      ["Giờ phát theo thiết kế", data.planned_issue_local + " giờ Việt Nam"],
-      ["Bản gần nhất ghi trước giờ phát", forecast ? time(forecast.issue_utc) : "Chưa ghi nhận"],
-      ...(forecast ? [["Giờ lưu dự báo", time(forecast.recorded_utc)]] : []),
-      ["Đối chiếu bản ghi mới với Vrain", forecast ? (forecast.verified ? "Có kết quả" : "Đang chờ") : "Chưa có lượt để chấm"],
-    ]);
-    renderHourly(data.hourly);
     const button = get("source-check");
     button.disabled = data.source_probe_running;
     button.textContent = data.source_probe_running ? "Đang kiểm tra nguồn…" : "Kiểm tra nguồn";
@@ -361,7 +520,15 @@
     }
   });
   get("check-issue").addEventListener("change", renderIssue);
-  get("alerts-read-all").addEventListener("click", () => markAlerts({all: true}));
+  get("alerts-read-all").addEventListener("click", () => updateAlerts("read", {all: true}));
+  get("alerts-delete-read").addEventListener("click", () => updateAlerts("delete", {all_read: true}));
+  get("run-detail-close").addEventListener("click", () => {
+    const current = document.querySelector('.run-ledger button[aria-pressed="true"]');
+    selectedRun = undefined;
+    updatePressedSlot();
+    renderRunDetail();
+    current?.focus();
+  });
   for (const button of dayButtons) button.addEventListener("click", () => {
     if (!verification) return;
     day = Number(button.dataset.checkDay);
@@ -384,6 +551,7 @@
       }
       if (updated.replay_issues.some(({id}) => id === selection)) control.value = selection;
       renderIssue();
+      renderProspective(updated.prospective_comparison);
       if (firstLoad) renderResearch();
       notify("");
     } catch (error) {
@@ -391,6 +559,45 @@
       else notify("Chưa đọc được bảng kiểm chứng mới. Trang sẽ thử lại.");
     } finally {
       updatingResults = false;
+    }
+  }
+
+  function renderProspective(data) {
+    const results = get("prospective-results");
+    results.replaceChildren();
+    if (!data) return;
+    const n = data.paired_issues.operations;
+    const recorded = data.recorded_issues;
+    get("prospective-summary").textContent = n
+      ? `${n}/${recorded} lượt gần nhất có thực đo đủ để so sánh. RMSE trung bình giữa các trạm, mm/24 giờ.`
+      : recorded ? `${recorded} lượt đã ghi. Đang chờ đủ ba ngày thực đo Vrain.`
+        : "Chưa có lượt dự báo ngày nào được ghi trước 19:00.";
+    if (!n) return;
+    const groups = [
+      ["operations", "LightGBM và các đối chứng", [
+        ["predicted_mm", "LightGBM B"], ["gfs_mm", "GFS"], ["mos_mm", "MOS"],
+      ]],
+      ["features", "Đóng góp của năm biến GFS", [["n0_mm", "N0 · Nền"], ["n1_mm", "N1 · Thêm năm biến"]]],
+    ];
+    for (const [key, title, models] of groups) {
+      const rows = data.rows.filter(({group}) => group === key);
+      if (!rows.length) continue;
+      const scroll = add(results, "div", undefined, "table-scroll prospective-table");
+      scroll.tabIndex = 0;
+      scroll.setAttribute("aria-label", title);
+      const table = add(scroll, "table");
+      add(table, "caption", `${title} · ${data.paired_issues[key]} lượt đã đối chiếu`);
+      const heading = add(add(table, "thead"), "tr");
+      for (const label of ["Hạn", ...models.map(([, name]) => name), "Cặp trạm–lượt"]) {
+        add(heading, "th", label).scope = "col";
+      }
+      const body = add(table, "tbody");
+      for (const row of rows) {
+        const line = add(body, "tr");
+        add(line, "th", "Ngày " + row.horizon).scope = "row";
+        for (const [field] of models) add(line, "td", format(row.rmse[field]));
+        add(line, "td", String(row.pairs));
+      }
     }
   }
 

@@ -12,7 +12,7 @@
 <body>
   <header class="top portal-top">
     <div class="shell top-inner">
-      <a class="brand" href="/">PBL6 <span>·</span> Đà Nẵng</a>
+      <a class="brand" href="/">PBL6</a>
       <nav aria-label="Điều hướng ứng dụng">
         <a href="/">Bản đồ</a>
         <a class="current" href="/dashboard" aria-current="page">Theo dõi</a>
@@ -27,17 +27,52 @@
     <div class="intro">
       <div>
         <h1>Theo dõi dự báo</h1>
-        <p>Tình trạng nguồn, lần phát và kết quả đối chiếu tại trạm.</p>
+        <p id="status-refresh" aria-live="polite">Đang đọc trạng thái.</p>
       </div>
+      <a class="action" href="#admin-inbox">Thông báo <span id="overview-unread" class="admin-count" hidden></span></a>
     </div>
     <p id="dashboard-error" class="notice" role="alert" hidden></p>
+    <p id="status-error" class="notice" role="alert" hidden></p>
+    <div id="operation-cards" class="source-grid" aria-label="Tình trạng vận hành"></div>
+
+    <section class="dashboard-section" aria-labelledby="ledgers-title">
+      <div class="section-top">
+        <div>
+          <h2 id="ledgers-title">Lịch phát</h2>
+          <p>Chọn một mốc để xem giờ chạy, trạng thái và các trạm thiếu.</p>
+        </div>
+      </div>
+      <div class="run-ledgers">
+        <div id="hourly-ledger" class="card dashboard-card run-ledger" hidden>
+          <h3>24 mốc giờ gần nhất</h3>
+          <p id="hourly-ledger-summary" class="subtle"></p>
+          <ol id="hourly-ledger-slots" aria-label="Trạng thái theo giờ"></ol>
+        </div>
+        <div id="daily-ledger" class="card dashboard-card run-ledger daily-ledger" hidden>
+          <h3>7 mốc dự báo ngày</h3>
+          <p id="daily-ledger-summary" class="subtle"></p>
+          <ol id="daily-ledger-slots" aria-label="Trạng thái theo ngày"></ol>
+        </div>
+      </div>
+      <div id="run-detail" class="card dashboard-card run-detail" aria-live="polite" hidden>
+        <div class="schedule-head">
+          <h3 id="run-detail-title"></h3>
+          <button id="run-detail-close" class="action" type="button">Đóng chi tiết</button>
+        </div>
+        <div id="run-detail-facts"></div>
+      </div>
+    </section>
+
     <section id="admin-inbox" class="dashboard-section" aria-labelledby="admin-alerts-title">
       <div class="section-top">
         <div>
           <h2 id="admin-alerts-title">Thông báo admin <span id="admin-unread" class="admin-count" hidden></span></h2>
           <p>Nguồn thiếu, lượt phát bị gián đoạn và các bước cần kiểm tra.</p>
         </div>
-        <button id="alerts-read-all" class="action" type="button" hidden>Đánh dấu tất cả đã đọc</button>
+        <div class="inbox-actions">
+          <button id="alerts-read-all" class="action" type="button" hidden>Đánh dấu tất cả đã đọc</button>
+          <button id="alerts-delete-read" class="action" type="button" hidden>Xóa thông báo đã đọc</button>
+        </div>
       </div>
       <p id="alerts-feedback" class="subtle" role="status"></p>
       <div id="alert-items" class="admin-alerts"></div>
@@ -45,12 +80,10 @@
     <section class="dashboard-section" aria-labelledby="source-title">
       <div class="section-top">
         <div>
-          <h2 id="source-title">Cập nhật hằng ngày</h2>
-          <p id="status-refresh">Đang đọc trạng thái trên máy.</p>
+          <h2 id="source-title">Nguồn và lịch chạy</h2>
         </div>
         <button id="source-check" class="action action-primary" type="button">Kiểm tra nguồn</button>
       </div>
-      <p id="status-error" class="notice" role="alert" hidden></p>
       <p id="probe-feedback" class="feedback" role="status" hidden></p>
       <div id="daily-schedule" class="card dashboard-card daily-schedule" hidden>
         <div class="schedule-head">
@@ -67,10 +100,25 @@
       <div id="source-cards" class="source-grid"></div>
     </section>
 
+    <section class="dashboard-section" aria-labelledby="quality-title">
+    <div class="section-top"><h2 id="quality-title">Chất lượng dự báo</h2></div>
+    <section class="dashboard-section" aria-labelledby="prospective-title">
+      <div class="section-top">
+        <div>
+          <h3 id="prospective-title">Kiểm chứng các lượt phát thật</h3>
+          <p>Tổng hợp sai số tại các trạm đủ cả ba ngày thực đo Vrain.</p>
+        </div>
+      </div>
+      <div class="card dashboard-card">
+        <p id="prospective-summary" class="subtle" aria-live="polite">Đang đọc các lượt đã ghi.</p>
+        <div id="prospective-results"></div>
+      </div>
+    </section>
+
     <section class="dashboard-section" aria-labelledby="check-title">
       <div class="section-top">
         <div>
-          <h2 id="check-title">Đối chiếu một lượt dự báo</h2>
+          <h3 id="check-title">Đối chiếu một lượt dự báo</h3>
           <p>So ba cách dự báo với mưa thực đo Vrain trên cùng trạm và giờ hiệu lực.</p>
         </div>
       </div>
@@ -111,7 +159,7 @@
     <section class="dashboard-section" aria-labelledby="research-title">
       <div class="section-top">
         <div>
-          <h2 id="research-title">Kết quả nghiên cứu</h2>
+          <h3 id="research-title">Kết quả nghiên cứu</h3>
           <p>Đọc cùng kỳ kiểm định và chỉ số của từng phép so.</p>
         </div>
       </div>
@@ -133,6 +181,7 @@
           <p class="subtle">RMSE toàn bộ chưa giảm nhất quán. Kết quả cần được kiểm chứng trên các đợt mưa mới.</p>
         </article>
       </div>
+    </section>
     </section>
   </main>
 </body>

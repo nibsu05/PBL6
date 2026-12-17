@@ -111,14 +111,17 @@ def combine_forecasts(daily, hourly, authenticated):
                         points.append({"station_id": sample["station_id"],
                                        **{name: number(sample.get(name)) for name in fields}})
                     mode = d["mode"]
+                    recorded = d.get("recorded_utc")
             if len({point["station_id"] for point in points}) != len(points):
                 raise ValueError("Duplicate station in a forecast period")
             windows.append(dict(lead=lead, horizon=n, hours=hours, start_utc=start.isoformat(),
                                 end_utc=end.isoformat(), mode=mode, points=points,
                                 recorded_utc=recorded,
                                 has_truth=any(point.get("observed_mm") is not None for point in points)))
-        live = any(w["mode"] == "prospective" for w in windows)
-        result.append(dict(id=id_, issue_utc=when.isoformat(), mode="prospective" if live else "historical_replay",
+        modes = {w["mode"] for w in windows}
+        live = "prospective" in modes
+        mode = "prospective" if live else "supplemental" if "supplemental" in modes else "historical_replay"
+        result.append(dict(id=id_, issue_utc=when.isoformat(), mode=mode,
                            label=d["label"] if d else "Dự báo theo giờ" if live else "Phát lại giờ",
                            gfs_init_utc=d.get("gfs_init_utc") if d else None,
                            windows=windows))
@@ -147,10 +150,14 @@ def export_period(data, issue_id, lead, scope):
     shared = set(data["shared_stations"])
     output = io.StringIO(newline="")
     writer = csv.writer(output)
-    writer.writerow(("issue_utc", "start_utc", "end_utc", "period_hours", "station_id", *fields))
+    supplemental = window["mode"] == "supplemental"
+    provenance = ("mode", "recorded_utc") if supplemental else ()
+    writer.writerow(("issue_utc", "start_utc", "end_utc", "period_hours", "station_id", *fields, *provenance))
+    source = (window["mode"], window["recorded_utc"]) if supplemental else ()
     for point in window["points"]:
         if scope == "all" or point["station_id"] in shared:
             writer.writerow((case["issue_utc"], window["start_utc"], window["end_utc"], window["hours"],
-                             point["station_id"], *(point.get(name) for name in fields)))
+                             point["station_id"], *(point.get(name) for name in fields), *source))
     suffix = at(case["issue_utc"]).strftime("%Y%m%dT%H%M")
-    return output.getvalue().encode("utf-8-sig"), f"pbl6-{suffix}-{lead}.csv"
+    prefix = "pbl6-tinh-bu" if supplemental else "pbl6"
+    return output.getvalue().encode("utf-8-sig"), f"{prefix}-{suffix}-{lead}.csv"

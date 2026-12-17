@@ -1,0 +1,11 @@
+{
+  "question": "Does a direct probability of at least 5 mm in one hour improve detection at the alert budget of the persistence baseline?",
+  "features": "The exact station_nowcast LightGBM R inputs and eligible windows",
+  "training": "2021–2022, six independent LightGBM binary objectives, shared tree settings with R. Select the iteration on 2023 binary log-loss.",
+  "rain_threshold_mm": 5,
+  "validation": "2023. Budget is the number of most recent hourly amounts >= 5 mm. Per lead and score, choose an inclusive cutoff with at most this many alerts; exclude the tied boundary group when it exceeds the budget.",
+  "fixed_comparators": ["persistence_5mm", "amount_5mm", "amount_budget"],
+  "evaluation": "Same rows for every method. Apply frozen cutoffs to 2024 and 2025 separately. Both years have been examined in the project; this is retrospective. Report realized alert rates, counts, POD, FAR and CSI.",
+  "primary": {"lead_hour": 6, "candidate": "probability_budget", "reference": "amount_budget", "metric": "POD", "block_days": 14, "draws": 4000, "seed": 2701},
+  "future": "Record the candidate in scheduled live issues before truth collection. Score each issue against Vrain only after its six forecast hours end. Keep the research output private."
+}

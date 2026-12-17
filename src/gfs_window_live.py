@@ -209,8 +209,9 @@ def assert_preissue(issue,input_received,recorded):
 
 
 def record_issue(day):
-    from scripts.run_gfs_window import check_freeze,predict_frame
-    check_freeze()
+    from scripts.run_gfs_window import predict_frame
+    from src.gfs_window_runtime import check_live_freeze
+    live_source_sha = check_live_freeze()
     issue=pd.Timestamp(day,tz='UTC')+pd.Timedelta(hours=12)
     assert_preissue(issue,[],now())
     root=BASE/'live';root.mkdir(exist_ok=True)
@@ -240,6 +241,7 @@ def record_issue(day):
                 input_available_at='actual successful retrieval times, not archive Last-Modified',
                 station_count=int(frame.station_id.nunique()),candidate_stations=57,rows=len(frame),
                 model_freeze_sha256=sha(BASE/'model_freeze.json'),forecast_sha256=sha(attempt/'predictions_private.parquet'),
+                live_source_release_sha256=live_source_sha,
                 input_sha256=sha(attempt/'inputs_private.parquet'),gauge_sources=records,gfs_source=gfs_record,
                 truth_seen=False,truth_due_utc=str(issue+pd.Timedelta(hours=72)),
                 selected_case=read_json(PUBLIC/'model_catalog.json')['selected_prospective_case'],

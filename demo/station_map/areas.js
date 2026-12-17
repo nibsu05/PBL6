@@ -63,5 +63,12 @@ window.PBL6Areas = (() => {
     return value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().replace(/đ/g, "d").trim();
   }
 
-  return {prepareAreas, summarizeArea, simplifyName};
+  function outlineMask(outline) {
+    const polygons = outline.type === "Polygon" ? [outline.coordinates] : outline.coordinates;
+    const outer = [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]];
+    // Even-odd fill also covers holes within the city boundary.
+    return {type: "Polygon", coordinates: [outer, ...polygons.flat()]};
+  }
+
+  return {prepareAreas, summarizeArea, simplifyName, outlineMask};
 })();

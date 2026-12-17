@@ -33,6 +33,25 @@ def verify(raw):
     return len(features), meta['data_version']
 
 
+def focus_outline(raw):
+    from shapely import get_parts, make_valid, union_all
+    from shapely.geometry import mapping, shape
+
+    polygons = [part for feature in json.loads(raw)['features']
+                for part in get_parts(make_valid(shape(feature['geometry'])))
+                if part.geom_type in ('Polygon', 'MultiPolygon')]
+    outline = union_all(polygons).simplify(0.0002, preserve_topology=True)
+    if outline.is_empty or outline.geom_type not in ('Polygon', 'MultiPolygon'):
+        raise ValueError('Could not build the Đà Nẵng outline')
+    return json.dumps(mapping(outline), separators=(',', ':')).encode('utf-8')
+
+
+def install(path, payload):
+    temporary = path.with_suffix('.' + uuid4().hex + '.part')
+    temporary.write_bytes(payload)
+    temporary.replace(path)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', type=Path, help='Install from an already downloaded source file')
@@ -45,10 +64,10 @@ def main():
     if len(raw) > 16_000_000:
         raise ValueError('Boundary file exceeds expected size')
     rows, version = verify(raw)
+    outline = focus_outline(raw)
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    temporary = OUTPUT.with_suffix('.' + uuid4().hex + '.part')
-    temporary.write_bytes(raw)
-    temporary.replace(OUTPUT)
+    install(OUTPUT, raw)
+    install(OUTPUT.with_name('danang-outline.geojson'), outline)
     print(f'Installed {rows} boundaries, provider version {version}, SHA256 {hashlib.sha256(raw).hexdigest()}.')
 
 

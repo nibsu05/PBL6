@@ -76,7 +76,9 @@ window.PBL6Portal = (() => {
       const submit = document.getElementById("signin-submit");
       if (setup) {
         document.getElementById("signin-title").textContent = "Tạo tài khoản";
-        document.getElementById("signin-description").textContent = "Thiết lập lần đầu. Chọn mật khẩu riêng cho web, dài ít nhất 12 ký tự.";
+        const description = document.getElementById("signin-description");
+        description.textContent = "Thiết lập lần đầu. Chọn mật khẩu riêng cho web, dài ít nhất 12 ký tự.";
+        description.hidden = false;
         document.getElementById("confirm-password").hidden = false;
         confirm.required = true;
         password.minLength = 12;
