@@ -77,6 +77,27 @@
       <p id="alerts-feedback" class="subtle" role="status"></p>
       <div id="alert-items" class="admin-alerts"></div>
     </section>
+    <section class="dashboard-section" aria-labelledby="data-update-title">
+      <div class="section-top">
+        <div>
+          <h2 id="data-update-title">Cập nhật dữ liệu</h2>
+          <p>Thu mưa Vrain, kiểm tra mốc dự báo và tạo tệp công khai theo xã, phường.</p>
+        </div>
+        <button id="data-update-start" class="action action-primary" type="button" disabled>Cập nhật ngay</button>
+      </div>
+      <div class="card dashboard-card data-update-card">
+        <progress id="data-update-progress" max="4" value="0" aria-label="Số công đoạn đã xử lý"></progress>
+        <p id="data-update-feedback" class="subtle" role="status">Đang đọc trạng thái cập nhật…</p>
+        <ol id="data-update-steps" class="data-update-steps" aria-label="Tiến độ cập nhật">
+          <li data-update-step="rain"><strong>Thu mưa Vrain</strong><span>Chưa chạy</span><small></small></li>
+          <li data-update-step="daily"><strong>Dự báo 1–3 ngày</strong><span>Chưa chạy</span><small></small></li>
+          <li data-update-step="export"><strong>Tạo tệp công khai</strong><span>Chưa chạy</span><small></small></li>
+          <li data-update-step="hourly"><strong>Dự báo 1–6 giờ</strong><span>Chưa chạy</span><small></small></li>
+        </ol>
+        <a id="data-update-download" class="action" href="/api/admin/public-snapshot" hidden>Tải tệp công khai</a>
+        <p class="subtle">Nếu phải chờ mốc phát, bạn có thể đóng tab và giữ máy chủ cục bộ chạy. Tệp tải về sẵn sàng để xuất bản riêng trên Sites.</p>
+      </div>
+    </section>
     <section class="dashboard-section" aria-labelledby="source-title">
       <div class="section-top">
         <div>

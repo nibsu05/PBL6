@@ -1,4 +1,4 @@
-"""Loopback-only rainfall app with a private account and forecast verification."""
+"""Loopback rainfall app with optional signed Cloudflare Access for remote viewers."""
 
 import argparse
 from datetime import datetime, timedelta, timezone
@@ -19,6 +19,7 @@ from demo.station_map_live import timestamp
 from demo.station_map_nowcast import REPLAY, nowcast_replay
 from demo.station_map_rain_history import rain_history
 from demo.station_map_status import SourceMonitor, available_forecasts, export_csv, forecast_payload, verification_payload
+from demo.station_map_update import MapUpdate
 
 
 STATIC = Path(__file__).with_name('station_map')
@@ -41,7 +42,7 @@ ROUTES = {
     '/dashboard.js': (STATIC / 'dashboard.js', 'application/javascript; charset=utf-8'),
 }
 MEMBER_APIS = ('/api/status', '/api/verification', '/api/export.csv', '/api/export-forecast.csv',
-               '/api/admin/alerts', '/api/admin/run-stations')
+               '/api/admin/alerts', '/api/admin/run-stations', '/api/admin/data-update', '/api/admin/public-snapshot')
 AUTH_COMMANDS = ('/api/account/setup', '/api/account/login', '/api/account/logout')
 ALERT_COMMANDS = ('/api/admin/alerts/read', '/api/admin/alerts/delete')
 
@@ -67,12 +68,27 @@ class MapHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def reply_json(self, value, status=200, cookie=None):
+        if cookie and self.external_request():
+            cookie += '; Secure'
         self.respond(status, json.dumps(value, ensure_ascii=False, allow_nan=False).encode('utf-8'),
                      'application/json; charset=utf-8', {'Set-Cookie': cookie} if cookie else None)
 
-    def allowed_host(self):
-        return (self.headers.get('Host') == f'127.0.0.1:{self.server.server_port}'
-                and self.headers.get('Sec-Fetch-Site') != 'cross-site')
+    def external_request(self):
+        access = getattr(self.server, 'remote_access', None)
+        return access is not None and self.headers.get('Host', '').lower() == access.hostname
+
+    def request_origin(self):
+        hosts = self.headers.get_all('Host', [])
+        if len(hosts) != 1 or self.headers.get('Sec-Fetch-Site') == 'cross-site':
+            return None
+        if hosts[0] == f'127.0.0.1:{self.server.server_port}':
+            return f'http://{hosts[0]}'
+        if not self.external_request():
+            return None
+        tokens = self.headers.get_all('Cf-Access-Jwt-Assertion', [])
+        if len(tokens) != 1 or not self.server.remote_access.authorize(tokens[0]):
+            return None
+        return f'https://{self.server.remote_access.hostname}'
 
     def user(self):
         return self.server.accounts.session_user(self.headers.get('Cookie'))
@@ -81,8 +97,8 @@ class MapHandler(BaseHTTPRequestHandler):
         self.respond(303, b'', 'text/plain; charset=utf-8', {'Location': path})
 
     def do_GET(self):
-        if not self.allowed_host():
-            self.reply_json({'error': 'local_access_only'}, 403)
+        if not self.request_origin():
+            self.reply_json({'error': 'access_required' if self.external_request() else 'local_access_only'}, 403)
             return
         requested = urlsplit(self.path)
         path = requested.path
@@ -101,7 +117,8 @@ class MapHandler(BaseHTTPRequestHandler):
             return
         try:
             if path == '/api/account':
-                self.reply_json(dict(username=user, setup_required=self.server.accounts.owner() is None))
+                self.reply_json(dict(username=user, setup_required=not self.external_request()
+                                     and self.server.accounts.owner() is None))
             elif path == '/api/short-range':
                 self.reply_json(forecast_payload(available_forecasts(), bool(user)))
             elif path == '/api/forecast':
@@ -117,6 +134,15 @@ class MapHandler(BaseHTTPRequestHandler):
             elif path == '/api/admin/alerts':
                 summary = parse_qs(requested.query).get('summary') == ['1']
                 self.reply_json(self.server.monitor.alert_inbox(summary))
+            elif path == '/api/admin/data-update':
+                self.reply_json(self.server.data_update.status())
+            elif path == '/api/admin/public-snapshot':
+                bundle = self.server.data_update.state / 'public_update' / 'pbl6-forecast.json'
+                if not bundle.is_file():
+                    self.reply_json({'error': 'snapshot_unavailable'}, 404)
+                else:
+                    self.respond(200, bundle.read_bytes(), 'application/json; charset=utf-8',
+                                 {'Content-Disposition': 'attachment; filename="pbl6-forecast.json"'})
             elif path == '/api/admin/run-stations':
                 query = parse_qs(requested.query)
                 branch = query.get('branch', [''])[0]
@@ -167,12 +193,12 @@ class MapHandler(BaseHTTPRequestHandler):
         return body
 
     def do_POST(self):
-        origin = f'http://127.0.0.1:{self.server.server_port}'
-        if not self.allowed_host() or self.headers.get('Origin') != origin:
-            self.reply_json({'error': 'local_access_only'}, 403)
+        origin = self.request_origin()
+        if not origin or self.headers.get_all('Origin', []) != [origin]:
+            self.reply_json({'error': 'access_required' if self.external_request() else 'local_access_only'}, 403)
             return
         path = urlsplit(self.path).path
-        if path not in (*AUTH_COMMANDS, *ALERT_COMMANDS, '/api/source-check'):
+        if path not in (*AUTH_COMMANDS, *ALERT_COMMANDS, '/api/source-check', '/api/admin/data-update'):
             self.reply_json({'error': 'not_found'}, 404)
             return
         if self.headers.get_content_type() != 'application/json':
@@ -183,7 +209,7 @@ class MapHandler(BaseHTTPRequestHandler):
         except (ValueError, OSError):
             self.reply_json({'error': 'invalid_request'}, 400)
             return
-        if path in ('/api/source-check', *ALERT_COMMANDS):
+        if path in ('/api/source-check', '/api/admin/data-update', *ALERT_COMMANDS):
             if not self.user():
                 self.reply_json({'error': 'login_required'}, 401)
             elif path in ALERT_COMMANDS:
@@ -203,6 +229,15 @@ class MapHandler(BaseHTTPRequestHandler):
                     self.reply_json(inbox.inbox())
                 except sqlite3.Error:
                     self.reply_json({'error': 'data_unavailable'}, 503)
+            elif path == '/api/admin/data-update':
+                if body:
+                    self.reply_json({'error': 'invalid_request'}, 400)
+                    return
+                try:
+                    started = self.server.data_update.start()
+                    self.reply_json(self.server.data_update.status(), 202 if started else 200)
+                except OSError:
+                    self.reply_json({'error': 'data_unavailable'}, 503)
             elif self.server.monitor.start_check():
                 self.reply_json({'status': 'started'}, 202)
             else:
@@ -211,6 +246,9 @@ class MapHandler(BaseHTTPRequestHandler):
         accounts = self.server.accounts
         if path == '/api/account/logout':
             self.reply_json({'status': 'signed_out'}, cookie=accounts.close_session(self.headers.get('Cookie')))
+            return
+        if path == '/api/account/setup' and self.external_request():
+            self.reply_json({'error': 'owner_setup_local_only'}, 403)
             return
         username = body.get('username')
         password = body.get('password')
@@ -250,12 +288,27 @@ def main():
     parser = argparse.ArgumentParser(description='Dự báo mưa và theo dõi nguồn trên máy này.')
     parser.add_argument('--port', type=int, default=8766)
     parser.add_argument('--state-dir', type=Path, default=STATE)
+    parser.add_argument('--public-hostname', help='Hostname routed through a protected Cloudflare Tunnel')
+    parser.add_argument('--access-team', help='Cloudflare Access team slug')
+    parser.add_argument('--access-audience', help='Cloudflare Access application audience (AUD)')
     args = parser.parse_args()
+    remote_access = None
+    remote_options = (args.public_hostname, args.access_team, args.access_audience)
+    if any(remote_options):
+        if not all(remote_options):
+            parser.error('Remote access requires --public-hostname, --access-team and --access-audience')
+        from demo.station_map_access import CloudflareAccess
+        try:
+            remote_access = CloudflareAccess(*remote_options)
+        except (ValueError, ImportError) as error:
+            parser.error(str(error))
     state = args.state_dir.resolve()
     state.mkdir(parents=True, exist_ok=True)
     with ThreadingHTTPServer(('127.0.0.1', args.port), MapHandler) as server:
+        server.remote_access = remote_access
         server.accounts = Accounts(state / 'accounts.sqlite')
         server.monitor = SourceMonitor(state)
+        server.data_update = MapUpdate(state)
         stop = Event()
         watcher = Thread(target=server.monitor.watch, args=(stop,), daemon=True)
         watcher.start()

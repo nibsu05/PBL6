@@ -1,0 +1,2 @@
+# Required for the optional Cloudflare Access origin check.
+PyJWT[crypto]>=2.10,<3
