@@ -18,6 +18,20 @@ Nhánh giờ có LightGBM R, Bi-LSTM R và giữ mưa vừa đo. Nhánh ngày c�
 
 Bấm vào tên trạm để xem **Dự báo và thực đo** theo từng kỳ, số mm lệch và các đối chứng bật thêm. Bấm vào nhãn một kỳ trong biểu đồ để đổi kỳ trên bản đồ.
 
+
+## Cập nhật bản demo trên GitHub Pages
+
+Nhánh `web/demo` được xuất bản sau mỗi lần push thành công. Các tệp giao diện nằm trong `demo/station_map/`. Để xem thử bản dựng, chạy các lệnh sau từ thư mục gốc dự án.
+
+```sh
+python scripts/build_public_web_demo.py
+python -m http.server 8780 --bind 127.0.0.1 --directory _site
+```
+
+Mở [bản thử cục bộ](http://127.0.0.1:8780/) hoặc [bản GitHub Pages](https://nibsu05.github.io/PBL6/). Xem lượt triển khai mới nhất trong [GitHub Actions](https://github.com/nibsu05/PBL6/actions). Nhánh `main` là nhánh chính của dự án. Khi muốn cập nhật cả `main`, gửi pull request với các chỉnh sửa đã kiểm tra.
+
+Bản công khai dùng dữ liệu tổng hợp theo xã/phường từ Site PBL6 hiện có. Dữ liệu riêng tư, thông tin đăng nhập và tệp mô hình nằm ngoài bản dựng. Việc đưa bản dự báo mới lên nguồn dữ liệu là một quy trình riêng.
+
 ## Chạy bản phát lại trên máy khác
 
 Dùng **Python 3.12** và gói riêng `PBL6_WEB_DATA.zip` gồm 5 tệp do nhóm chia sẻ. Lưu ZIP trong Downloads. Gói này có tọa độ trạm, chỉ dùng trên máy riêng. Giữ máy chủ ở `127.0.0.1` vì API bản đồ có trả tọa độ cho trình duyệt. Cần mạng để tải Leaflet và bản đồ nền.

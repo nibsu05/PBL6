@@ -1109,7 +1109,7 @@ async function loadForecasts() {
 function applyViewer() {
   element("monitor-link").hidden = !state.member;
   if (!state.member) {
-    element("account-link").hidden = false;
+    element("account-link").hidden = Boolean(publication);
     element("account-name").hidden = true;
     element("sign-out").hidden = true;
   }
