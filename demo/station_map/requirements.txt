@@ -1,0 +1,3 @@
+# The ZIP replay server uses Python 3.12's standard library.
+# Build the city outline from the supplied ward boundaries.
+shapely>=2.0,<3
