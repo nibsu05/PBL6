@@ -89,9 +89,10 @@ class MapHandler(BaseHTTPRequestHandler):
     def ward_site(self):
         return self.headers.get('Host', '').lower() in getattr(self.server, 'ward_hosts', ())
 
-    def request_origin(self):
+    def request_origin(self, public_read=False):
         hosts = self.headers.get_all('Host', [])
-        if len(hosts) != 1 or self.headers.get('Sec-Fetch-Site') == 'cross-site':
+        cross_site = self.headers.get('Sec-Fetch-Site') == 'cross-site'
+        if len(hosts) != 1 or (cross_site and not (public_read and self.ward_site())):
             return None
         if hosts[0] == f'127.0.0.1:{self.server.server_port}':
             return f'http://{hosts[0]}'
@@ -111,15 +112,17 @@ class MapHandler(BaseHTTPRequestHandler):
         self.respond(303, b'', 'text/plain; charset=utf-8', {'Location': path})
 
     def do_GET(self):
-        if not self.request_origin():
-            self.reply_json({'error': 'access_required' if self.external_request() else 'local_access_only'}, 403)
-            return
         requested = urlsplit(self.path)
         path = requested.path
+        public_read = path in WARD_GUEST_ROUTES or path in ('/cuc-ngan', '/dashboard')
+        if not self.request_origin(public_read=public_read):
+            self.reply_json({'error': 'access_required' if self.external_request() else 'local_access_only'}, 403)
+            return
         if path == '/cuc-ngan':
             self.redirect('/?lead=h1')
             return
-        user = self.user()
+        # A shared link always starts in guest mode, even if a session cookie arrives with it.
+        user = None if self.headers.get('Sec-Fetch-Site') == 'cross-site' else self.user()
         if path == '/dashboard' and not user:
             self.redirect('/login')
             return
