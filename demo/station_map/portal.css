@@ -95,6 +95,16 @@
 .result-stat strong { display: block; color: var(--accent); font-size: 21px; font-variant-numeric: tabular-nums; }
 .result-stat span { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; line-height: 1.4; }
 .table-scroll { overflow-x: auto; }
+.data-update-card progress { display: block; width: 100%; height: 12px; accent-color: #0e7c85; }
+.data-update-steps { padding-inline-start: 1.5rem; margin-block: 1rem; }
+.data-update-steps li { padding: .5rem .25rem; border-bottom: 1px solid #dbe7eb; }
+.data-update-steps span { margin-inline-start: .65rem; font-size: .875rem; color: #526b78; }
+.data-update-steps small { display: block; margin-top: .25rem; color: #526b78; }
+.data-update-steps li[data-status="running"] span,
+.data-update-steps li[data-status="done"] span { color: #0e686e; }
+.data-update-steps li[data-status="waiting"] span,
+.data-update-steps li[data-status="warning"] span { color: #825300; }
+.data-update-steps li[data-status="failed"] span { color: #a12631; }
 .comparison-table { width: 100%; min-width: 310px; border-collapse: collapse; text-align: right; font-size: 14px; font-variant-numeric: tabular-nums; }
 .comparison-table th, .comparison-table td { border-bottom: 1px solid var(--line); padding: 8px 6px; }
 .comparison-table thead { color: var(--muted); background: #eff4f6; }

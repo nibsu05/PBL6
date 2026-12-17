@@ -31,6 +31,10 @@
   let selectedRun;
   const ledgers = {hourly: [], daily: []};
   let pollAfterProbe;
+  let checkingUpdate = false;
+  let startingUpdate = false;
+  let updateActive = false;
+  let updateSignature;
   const query = new URLSearchParams(location.search);
   if ([1, 2, 3].includes(Number(query.get("day")))) day = Number(query.get("day"));
 
@@ -600,6 +604,87 @@
       }
     }
   }
+
+  const updateLabels = {
+    pending: "Chờ xử lý", running: "Đang chạy", waiting: "Chờ mốc phát",
+    done: "Xong", skipped: "Bỏ qua", warning: "Có lưu ý", failed: "Gặp lỗi",
+  };
+  const updateSummary = {
+    idle: "Chưa có lượt cập nhật thủ công.",
+    running: "Đang cập nhật dữ liệu trên máy này.",
+    complete: "Đã xử lý xong. Xem kết quả từng công đoạn bên dưới.",
+    partial: "Đã xử lý xong, có công đoạn gặp lỗi hoặc thiếu dữ liệu.",
+    interrupted: "Lượt cập nhật bị ngắt. Bạn có thể chạy lại.",
+  };
+  const updateButton = get("data-update-start");
+  const updateMessage = get("data-update-feedback");
+  const updateSteps = [...document.querySelectorAll("[data-update-step]")];
+
+  function renderUpdate(report) {
+    const previouslyActive = updateActive;
+    updateActive = report.status === "running";
+    updateButton.disabled = startingUpdate || updateActive;
+    const signature = JSON.stringify(report);
+    if (signature === updateSignature) return;
+    updateSignature = signature;
+    let handled = 0;
+    for (const row of updateSteps) {
+      const step = report.steps[row.dataset.updateStep];
+      row.dataset.status = step?.status ?? "";
+      row.querySelector("span").textContent = updateLabels[step?.status] ?? "Chưa chạy";
+      row.querySelector("small").textContent = step?.message ?? "";
+      if (["done", "skipped", "warning", "failed"].includes(step?.status)) handled++;
+    }
+    get("data-update-progress").value = handled;
+    const download = get("data-update-download");
+    download.hidden = !report.export_ready;
+    download.textContent = report.steps.export?.status === "done"
+      ? "Tải tệp công khai" : "Tải tệp công khai đã lưu";
+    const finished = report.finished_utc ? " " + clock.format(new Date(report.finished_utc)) + "." : "";
+    updateMessage.textContent = (updateSummary[report.status] ?? "") + finished;
+    if (previouslyActive && !updateActive) {
+      refreshStatus();
+      refreshVerification();
+    }
+  }
+
+  async function loadUpdate() {
+    if (checkingUpdate || startingUpdate) return;
+    checkingUpdate = true;
+    try {
+      const report = await api("/api/admin/data-update");
+      if (!startingUpdate) renderUpdate(report);
+    } catch (error) {
+      if (error.status === 401) window.location.replace("/login");
+      else {
+        updateSignature = undefined;
+        updateMessage.textContent = "Chưa đọc được tiến độ. Trang sẽ thử lại.";
+      }
+    } finally {
+      checkingUpdate = false;
+    }
+  }
+
+  updateButton.addEventListener("click", async () => {
+    if (startingUpdate || updateActive) return;
+    startingUpdate = true;
+    updateButton.disabled = true;
+    try {
+      renderUpdate(await send("/api/admin/data-update"));
+    } catch (error) {
+      updateMessage.textContent = error.message;
+    } finally {
+      startingUpdate = false;
+      updateButton.disabled = updateActive;
+    }
+  });
+  loadUpdate();
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) loadUpdate();
+  });
+  window.setInterval(() => {
+    if (!document.hidden) loadUpdate();
+  }, 3000);
 
   refreshStatus();
   refreshVerification();
