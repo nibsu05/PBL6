@@ -1,0 +1,38 @@
+name: Publish PBL6 web demo
+on:
+  push:
+    branches: [web/demo]
+
+concurrency:
+  group: pbl6-web-pages
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build the public map
+        run: python3 scripts/build_public_web_demo.py
+      - name: Test map areas and forecast periods
+        run: node --test tests/test_station_map_areas.cjs tests/test_station_map_timeline.cjs
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        uses: actions/deploy-pages@v4
+        id: deployment

@@ -88,3 +88,5 @@ Paper/
 
 # Watcher cập nhật mỗi 10 phút; chỉ commit snapshot tổng hợp đã chốt
 reports/followup_danang/jaxa_live_watch_status.json
+
+/_site/

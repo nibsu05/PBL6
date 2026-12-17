@@ -2,7 +2,7 @@
 
 window.PBL6PublishedForecast = (() => {
   async function read(path) {
-    const response = await fetch(path, {cache: "no-store"});
+    const response = await fetch(path.replace(/^\//, ""), {cache: "no-store"});
     if (!response.ok) throw new Error("Cannot read the published forecast asset: " + path);
     return response.json();
   }
