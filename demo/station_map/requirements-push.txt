@@ -1,0 +1,3 @@
+# Web push for rain alerts and admin announcements on the public map.
+# Without it the map still runs; the alert settings say the server has not enabled push.
+pywebpush>=2,<3

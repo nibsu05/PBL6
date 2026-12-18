@@ -9,6 +9,7 @@
   const splash = get("m-splash");
   const tabs = [...get("m-nav").querySelectorAll("button")];
   const panels = [["rain", "rain-panel", "rain-toggle"], ["time", "timeline-panel", "timeline-toggle"]];
+  const sheets = {about: "m-about", alerts: "m-alerts"};
   let ready = false;
   let offerInstall = false;
 
@@ -27,7 +28,8 @@
   }
 
   function activeTab() {
-    if (shown("m-about")) return "about";
+    const sheet = Object.keys(sheets).find((name) => shown(sheets[name]));
+    if (sheet) return sheet;
     return panels.find(([, panel]) => shown(panel))?.[0] ?? "map";
   }
 
@@ -57,13 +59,13 @@
 
   function open(name) {
     if (!ready) return;
-    get("m-about").hidden = name !== "about";
+    for (const [sheet, id] of Object.entries(sheets)) get(id).hidden = name !== sheet;
     for (const [tab, panel, toggle] of panels) {
       if (shown(panel) !== (tab === name)) get(toggle)?.click();
     }
     if (shown("tools-panel")) get("close-tools")?.click();
     if (name === "map" && shown("station-panel")) get("close-station")?.click();
-    if (name === "about") get("m-about").scrollTop = 0;
+    if (sheets[name]) get(sheets[name]).scrollTop = 0;
     sync();
   }
 
@@ -75,7 +77,8 @@
   }
 
   const watch = new MutationObserver(sync);
-  for (const id of ["workspace", "load-error", "rain-panel", "timeline-panel", "tools-panel", "station-panel", "rain-toggle"]) {
+  for (const id of ["workspace", "load-error", "rain-panel", "timeline-panel", "tools-panel", "station-panel", "rain-toggle",
+                    "m-alerts", "m-about"]) {
     if (get(id)) watch.observe(get(id), {attributes: true, attributeFilter: ["hidden"]});
   }
   if (get("rain-period")) watch.observe(get("rain-period"), {childList: true, characterData: true, subtree: true});

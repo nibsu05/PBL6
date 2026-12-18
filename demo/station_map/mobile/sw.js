@@ -26,3 +26,38 @@ self.addEventListener("fetch", (event) => {
   }
   event.respondWith(fetch(event.request).catch(async () => (await caches.match(OFFLINE)) ?? Response.error()));
 });
+
+// Rain alerts and announcements from the server. Each one opens the map at the matching period.
+function pageUrl(value) {
+  const url = new URL(typeof value === "string" ? value : "/", self.location.origin);
+  return url.origin === self.location.origin ? url.href : self.location.origin + "/";
+}
+
+self.addEventListener("push", (event) => {
+  let message = {};
+  try {
+    message = event.data ? event.data.json() : {};
+  } catch {
+    message = {body: event.data ? event.data.text() : ""};
+  }
+  event.waitUntil(self.registration.showNotification(message.title || "Mưa Đà Nẵng", {
+    body: message.body || "",
+    icon: "/mobile/icon-192.png",
+    badge: "/mobile/badge-96.png",
+    tag: message.tag || undefined,
+    renotify: Boolean(message.tag),
+    lang: "vi",
+    data: {url: pageUrl(message.url)},
+  }));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const target = pageUrl(event.notification.data && event.notification.data.url);
+  event.waitUntil(self.clients.matchAll({type: "window", includeUncontrolled: true}).then(async (windows) => {
+    const open = windows.find((client) => new URL(client.url).origin === self.location.origin);
+    if (!open) return self.clients.openWindow(target);
+    const moved = await open.navigate(target).catch(() => null);
+    return (moved || open).focus();
+  }));
+});

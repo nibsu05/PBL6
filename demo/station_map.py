@@ -18,6 +18,7 @@ from demo.station_map_accounts import AccountExists, Accounts
 from demo.station_map_forecast import export_period, station_forecasts
 from demo.station_map_live import timestamp
 from demo.station_map_nowcast import REPLAY, nowcast_replay
+from demo.station_map_push import PushService
 from demo.station_map_rain_history import rain_history
 from demo.station_map_status import SourceMonitor, available_forecasts, export_csv, forecast_payload, verification_payload
 from demo.station_map_update import MapUpdate
@@ -44,6 +45,7 @@ ROUTES = {
     '/portal.css': (STATIC / 'portal.css', 'text/css; charset=utf-8'),
     '/portal.js': (STATIC / 'portal.js', 'application/javascript; charset=utf-8'),
     '/dashboard.js': (STATIC / 'dashboard.js', 'application/javascript; charset=utf-8'),
+    '/push-admin.js': (STATIC / 'push-admin.js', 'application/javascript; charset=utf-8'),
 }
 MOBILE = STATIC / 'mobile'
 MOBILE_ROUTES = {
@@ -51,19 +53,23 @@ MOBILE_ROUTES = {
     '/sw.js': (MOBILE / 'sw.js', 'application/javascript; charset=utf-8'),
     '/mobile/mobile.css': (MOBILE / 'mobile.css', 'text/css; charset=utf-8'),
     '/mobile/mobile.js': (MOBILE / 'mobile.js', 'application/javascript; charset=utf-8'),
+    '/mobile/alerts.js': (MOBILE / 'alerts.js', 'application/javascript; charset=utf-8'),
     '/mobile/offline.html': (MOBILE / 'offline.html', 'text/html; charset=utf-8'),
     **{f'/mobile/{name}': (MOBILE / name, 'image/png')
-       for name in ('icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png')},
+       for name in ('icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png', 'badge-96.png')},
 }
 ROUTES.update(MOBILE_ROUTES)
 MEMBER_APIS = ('/api/status', '/api/verification', '/api/export.csv', '/api/export-forecast.csv',
-               '/api/admin/alerts', '/api/admin/run-stations', '/api/admin/data-update', '/api/admin/public-snapshot')
+               '/api/admin/alerts', '/api/admin/run-stations', '/api/admin/data-update', '/api/admin/public-snapshot',
+               '/api/admin/push')
 AUTH_COMMANDS = ('/api/account/setup', '/api/account/login', '/api/account/logout')
 ALERT_COMMANDS = ('/api/admin/alerts/read', '/api/admin/alerts/delete')
+PUSH_COMMANDS = ('/push/subscribe', '/push/unsubscribe', '/push/test')
+PUSH_ERRORS = {LookupError: 404, OverflowError: 503, ValueError: 400}
 WARD_GUEST_ROUTES = {
     '/', '/login', '/api/account', '/pbl6-forecast.json', '/wards.json', '/outline.json',
     '/map.css', '/portal.css', '/explore.css', '/areas.css', '/map.js', '/portal.js',
-    '/areas.js', '/timeline.js', '/published-forecast.js', *MOBILE_ROUTES,
+    '/areas.js', '/timeline.js', '/published-forecast.js', '/push/config', '/push/wards', *MOBILE_ROUTES,
 }
 
 
@@ -167,6 +173,12 @@ class MapHandler(BaseHTTPRequestHandler):
                                      and self.server.accounts.owner() is None))
             elif path == '/':
                 self.respond(200, map_page(public=self.ward_site() and not user), 'text/html; charset=utf-8')
+            elif path == '/push/config':
+                self.reply_json(self.server.push.config())
+            elif path == '/push/wards':
+                self.respond(200, self.server.push.lite_wards(), 'application/json; charset=utf-8')
+            elif path == '/api/admin/push':
+                self.reply_json(self.server.push.admin())
             elif path == '/pbl6-forecast.json' and self.ward_site():
                 bundle = self.server.data_update.state / 'public_update' / 'pbl6-forecast.json'
                 self.respond(200, bundle.read_bytes(), 'application/json; charset=utf-8')
@@ -243,13 +255,53 @@ class MapHandler(BaseHTTPRequestHandler):
             raise ValueError('invalid_request')
         return body
 
+    def push_command(self, path, body):
+        push = self.server.push
+        if not push.enabled:
+            self.reply_json({'error': 'push_unavailable'}, 503)
+            return
+        if not push.allow_write():
+            self.reply_json({'error': 'too_many_requests'}, 429)
+            return
+        try:
+            if path == '/push/subscribe':
+                self.reply_json(push.subscribe(body))
+            elif path == '/push/unsubscribe':
+                push.unsubscribe(body)
+                self.reply_json({'status': 'unsubscribed'})
+            elif push.test(body):
+                self.reply_json({'status': 'sent'})
+            else:
+                self.reply_json({'error': 'test_recent'}, 429)
+        except (LookupError, OverflowError, ValueError) as error:
+            status = next(code for kind, code in PUSH_ERRORS.items() if isinstance(error, kind))
+            self.reply_json({'error': str(error) or 'invalid_request'}, status)
+        except (OSError, sqlite3.Error):
+            self.reply_json({'error': 'data_unavailable'}, 503)
+
+    def push_broadcast(self, body, user):
+        push = self.server.push
+        if not push.enabled:
+            self.reply_json({'error': 'push_unavailable'}, 503)
+            return
+        if not body.keys() <= {'title', 'body', 'ward'}:
+            self.reply_json({'error': 'invalid_request'}, 400)
+            return
+        try:
+            self.reply_json(push.broadcast(body.get('title'), body.get('body'), body.get('ward'), user), 202)
+        except ValueError as error:
+            self.reply_json({'error': str(error)}, 400)
+        except (OSError, sqlite3.Error):
+            self.reply_json({'error': 'data_unavailable'}, 503)
+
     def do_POST(self):
         origin = self.request_origin()
         if not origin or self.headers.get_all('Origin', []) != [origin]:
             self.reply_json({'error': 'access_required' if self.external_request() else 'local_access_only'}, 403)
             return
         path = urlsplit(self.path).path
-        if path not in (*AUTH_COMMANDS, *ALERT_COMMANDS, '/api/source-check', '/api/admin/data-update'):
+        if path not in (*AUTH_COMMANDS, *ALERT_COMMANDS, *PUSH_COMMANDS, '/api/admin/push/broadcast',
+                        '/api/source-check', '/api/admin/data-update'):
             self.reply_json({'error': 'not_found'}, 404)
             return
         if self.headers.get_content_type() != 'application/json':
@@ -260,9 +312,15 @@ class MapHandler(BaseHTTPRequestHandler):
         except (ValueError, OSError):
             self.reply_json({'error': 'invalid_request'}, 400)
             return
-        if path in ('/api/source-check', '/api/admin/data-update', *ALERT_COMMANDS):
-            if not self.user():
+        if path in PUSH_COMMANDS:
+            self.push_command(path, body)
+            return
+        if path in ('/api/source-check', '/api/admin/data-update', '/api/admin/push/broadcast', *ALERT_COMMANDS):
+            user = self.user()
+            if not user:
                 self.reply_json({'error': 'login_required'}, 401)
+            elif path == '/api/admin/push/broadcast':
+                self.push_broadcast(body, user)
             elif path in ALERT_COMMANDS:
                 bulk = 'all' if path.endswith('/read') else 'all_read'
                 identifier = body.get('id')
@@ -344,6 +402,7 @@ def main():
     parser.add_argument('--access-audience', help='Cloudflare Access application audience (AUD)')
     parser.add_argument('--ward-only-host', action='append', default=[],
                         help='HTTPS hostname with public ward data and authenticated PBL6 administration')
+    parser.add_argument('--push-contact', help='https:// or mailto: contact sent to browser push services')
     args = parser.parse_args()
     remote_access = None
     remote_options = (args.public_hostname, args.access_team, args.access_audience)
@@ -369,9 +428,15 @@ def main():
         server.accounts = Accounts(state / 'accounts.sqlite')
         server.monitor = SourceMonitor(state)
         server.data_update = MapUpdate(state)
+        contact = args.push_contact or (f'https://{sorted(ward_hosts)[0]}' if ward_hosts
+                                        else 'https://github.com/nibsu05/PBL6')
+        server.push = PushService(state, WARD_BOUNDARIES, state / 'hourly', contact)
+        if not server.push.enabled:
+            print(f'Thông báo đẩy đang tắt: {server.push.reason}', flush=True)
         stop = Event()
         watcher = Thread(target=server.monitor.watch, args=(stop,), daemon=True)
         watcher.start()
+        Thread(target=server.push.watch, args=(stop,), daemon=True, name='pbl6-push').start()
         print(f'http://127.0.0.1:{server.server_port}/', flush=True)
         try:
             server.serve_forever()
