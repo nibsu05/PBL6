@@ -74,9 +74,33 @@ Nguồn ranh giới tham chiếu là tinhthanhpho.com, bản 2026.10.8 theo đơ
 
 ### Giao diện điện thoại
 
-Khi màn hình hẹp hơn 680 px, trang `/` thêm thanh điều hướng dưới gồm Bản đồ, Nơi có mưa, Lịch dự báo và Giới thiệu. Màn hình khởi động che bản đồ đến khi dự báo tải xong, và có thông báo khi mất kết nối với máy chủ. Mã nằm trong `demo/station_map/mobile/`. `demo/station_map.py` chèn `head.html` và `body.html` vào trang khi phục vụ, nên giao diện máy tính giữ nguyên.
+Khi màn hình hẹp hơn 680 px, trang `/` thêm thanh điều hướng dưới gồm Bản đồ, Nơi có mưa, Lịch dự báo, Thông báo và Giới thiệu. Màn hình khởi động che bản đồ đến khi dự báo tải xong, và có thông báo khi mất kết nối với máy chủ. Mã nằm trong `demo/station_map/mobile/`. `demo/station_map.py` chèn `head.html` và `body.html` vào trang khi phục vụ, nên giao diện máy tính giữ nguyên.
 
 Trang cũng là ứng dụng web cài được (PWA). Trên Android, mở tên miền bằng Chrome, chọn ⋮ → **Cài đặt ứng dụng** hoặc bấm **Cài** trong hộp gợi ý. Biểu tượng *Mưa Đà Nẵng* xuất hiện trên màn hình chính và mở toàn màn hình. Việc cài chỉ chạy qua HTTPS hoặc `localhost`. Service worker `/sw.js` chỉ lưu trang báo mất kết nối cùng biểu tượng của trang, không lưu dự báo, nên số liệu luôn lấy từ máy chủ. Máy chủ cần đang chạy thì ứng dụng mới có dữ liệu. Chạy `tests/test_station_map_mobile.py` để kiểm tra các đường dẫn và manifest.
+
+### Thông báo mưa về điện thoại
+
+Mục **Thông báo** trên điện thoại cho người dùng bật thông báo đẩy và chọn:
+
+- **Nơi bạn sống:** một xã, phường trong danh sách.
+- **Theo vị trí hiện tại:** điện thoại đổi GPS thành xã, phường ngay trên máy, dùng bản ranh giới rút gọn `/push/wards`. Máy chủ chỉ nhận mã xã, phường. Web không đọc được vị trí khi ứng dụng đóng, nên vị trí này là nơi mở ứng dụng gần nhất. Máy chủ chỉ dùng nó trong 24 giờ với dự báo ngày và 6 giờ với dự báo giờ.
+- **Báo khi nào:** mưa ngày mai (kỳ `d1`, 19h hôm nay đến 19h hôm sau, LightGBM B), mưa trong 6 giờ tới (`h1`–`h6`, LightGBM R), hoặc cả hai.
+- **Mức báo:** *Mưa to* (≥25 mm/ngày, ≥5 mm/giờ) hoặc *Cả mưa vừa* (≥10 mm/ngày, ≥1 mm/giờ). Các mốc này lấy theo chú giải bản đồ.
+
+Cứ 5 phút, máy chủ tính lại số theo xã, phường giống tệp công khai: lấy mức cao nhất trong các trạm thuộc ranh giới. Nếu đạt mức đã chọn thì máy chủ gửi thông báo. Mỗi kỳ ngày chỉ báo một lần. Dự báo giờ cho cùng một xã, phường báo cách nhau ít nhất 3 giờ. Không gửi tự động từ 22h đến 6h. Bấm vào thông báo sẽ mở bản đồ ở đúng kỳ dự báo.
+
+Admin gửi thông báo riêng ở trang **Theo dõi → Gửi thông báo tới người dùng**, cho tất cả người nhận hoặc cho một xã, phường. Trang này cũng hiện số điện thoại đang nhận và kết quả các lần gửi gần đây.
+
+**Bật trên máy chủ:**
+
+1. Cài thư viện: `.venv\Scripts\python.exe -m pip install -r demo/station_map/requirements-push.txt`.
+2. Khởi động lại `demo/station_map.py` với các tham số đang dùng. Lần chạy đầu sẽ tạo khóa `push_vapid.json` trong thư mục trạng thái (mặc định `data/operational/station_map_web/`).
+3. Giữ kín và sao lưu `push_vapid.json`, không đưa lên Git. Mất hoặc đổi khóa thì mọi điện thoại phải bật lại thông báo.
+4. Tùy chọn: `--push-contact mailto:...` để đặt địa chỉ liên hệ gửi kèm cho dịch vụ đẩy. Mặc định là `https://` cộng tên miền công khai.
+
+Không cần đổi cấu hình Cloudflare. Máy chủ gọi ra các dịch vụ đẩy của trình duyệt, gồm Google FCM, Mozilla, Apple và Microsoft. Đây là những máy chủ duy nhất được phép làm đích gửi. Danh sách người nhận nằm trong `push_subscriptions.sqlite` cùng thư mục, chỉ gồm địa chỉ đẩy do trình duyệt cấp, khóa mã hóa và mã xã, phường. Địa chỉ bị dịch vụ báo hết hạn sẽ tự bị xóa. Nếu chưa cài `pywebpush`, web vẫn chạy và mục Thông báo báo máy chủ chưa bật.
+
+Android dùng Chrome là được. iPhone (iOS 16.4 trở lên) phải thêm trang vào Màn hình chính rồi mở từ biểu tượng mới bật được thông báo. Kiểm tra bằng `tests/test_station_map_push.py`.
 
 ## Trang theo dõi
 

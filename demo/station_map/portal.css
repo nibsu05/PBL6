@@ -194,3 +194,20 @@
   .result-stat strong { font-size: 19px; }
   .export-action { margin-left: 0; }
 }
+
+/* Push announcements on the monitoring page. */
+.push-card { display: grid; gap: 14px; }
+.push-form { display: grid; gap: 6px; max-width: 560px; }
+.push-form label { font-weight: 650; color: var(--ink); margin-top: 6px; }
+.push-form label small { font-weight: 400; color: var(--muted); }
+.push-form input, .push-form textarea, .push-form select {
+  width: 100%; padding: 9px 10px; font: inherit; color: var(--ink); border: 1px solid #bcccda; border-radius: 7px; background: #fff;
+}
+.push-form textarea { resize: vertical; min-height: 76px; }
+.push-form :focus-visible { outline: 2px solid #176e78; outline-offset: 2px; }
+.push-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 8px; }
+.push-history { display: grid; gap: 8px; }
+.push-history h3 { font-size: 14px; margin: 4px 0 0; }
+.push-history article { padding: 10px 12px; border: 1px solid #dbe5ea; border-radius: 8px; }
+.push-history article strong { display: block; }
+.push-history article p { margin: 3px 0 0; }
