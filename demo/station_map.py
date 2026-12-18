@@ -45,6 +45,17 @@ ROUTES = {
     '/portal.js': (STATIC / 'portal.js', 'application/javascript; charset=utf-8'),
     '/dashboard.js': (STATIC / 'dashboard.js', 'application/javascript; charset=utf-8'),
 }
+MOBILE = STATIC / 'mobile'
+MOBILE_ROUTES = {
+    '/manifest.webmanifest': (MOBILE / 'manifest.webmanifest', 'application/manifest+json; charset=utf-8'),
+    '/sw.js': (MOBILE / 'sw.js', 'application/javascript; charset=utf-8'),
+    '/mobile/mobile.css': (MOBILE / 'mobile.css', 'text/css; charset=utf-8'),
+    '/mobile/mobile.js': (MOBILE / 'mobile.js', 'application/javascript; charset=utf-8'),
+    '/mobile/offline.html': (MOBILE / 'offline.html', 'text/html; charset=utf-8'),
+    **{f'/mobile/{name}': (MOBILE / name, 'image/png')
+       for name in ('icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png')},
+}
+ROUTES.update(MOBILE_ROUTES)
 MEMBER_APIS = ('/api/status', '/api/verification', '/api/export.csv', '/api/export-forecast.csv',
                '/api/admin/alerts', '/api/admin/run-stations', '/api/admin/data-update', '/api/admin/public-snapshot')
 AUTH_COMMANDS = ('/api/account/setup', '/api/account/login', '/api/account/logout')
@@ -52,8 +63,23 @@ ALERT_COMMANDS = ('/api/admin/alerts/read', '/api/admin/alerts/delete')
 WARD_GUEST_ROUTES = {
     '/', '/login', '/api/account', '/pbl6-forecast.json', '/wards.json', '/outline.json',
     '/map.css', '/portal.css', '/explore.css', '/areas.css', '/map.js', '/portal.js',
-    '/areas.js', '/timeline.js', '/published-forecast.js',
+    '/areas.js', '/timeline.js', '/published-forecast.js', *MOBILE_ROUTES,
 }
+
+
+def map_page(public=False):
+    """Return the shared map page with the phone layer, and the ward snapshot reader for public guests."""
+    markup = (STATIC / 'index.html').read_text(encoding='utf-8')
+    entry = '<script defer src="/map.js"></script>'
+    inserts = [('</head>', (MOBILE / 'head.html').read_text(encoding='utf-8') + '</head>'),
+               ('</body>', (MOBILE / 'body.html').read_text(encoding='utf-8') + '</body>')]
+    if public:
+        inserts.append((entry, '<script defer src="/published-forecast.js"></script>\n  ' + entry))
+    for marker, replacement in inserts:
+        if markup.count(marker) != 1:
+            raise ValueError('Unexpected map page template')
+        markup = markup.replace(marker, replacement)
+    return markup.encode('utf-8')
 
 
 class MapHandler(BaseHTTPRequestHandler):
@@ -139,13 +165,8 @@ class MapHandler(BaseHTTPRequestHandler):
             if path == '/api/account':
                 self.reply_json(dict(username=user, setup_required=not self.external_request()
                                      and self.server.accounts.owner() is None))
-            elif path == '/' and self.ward_site() and not user:
-                markup = (STATIC / 'index.html').read_text(encoding='utf-8')
-                entry = '<script defer src="/map.js"></script>'
-                if markup.count(entry) != 1:
-                    raise ValueError('Unexpected public map template')
-                markup = markup.replace(entry, '<script defer src="/published-forecast.js"></script>\n  ' + entry)
-                self.respond(200, markup.encode('utf-8'), 'text/html; charset=utf-8')
+            elif path == '/':
+                self.respond(200, map_page(public=self.ward_site() and not user), 'text/html; charset=utf-8')
             elif path == '/pbl6-forecast.json' and self.ward_site():
                 bundle = self.server.data_update.state / 'public_update' / 'pbl6-forecast.json'
                 self.respond(200, bundle.read_bytes(), 'application/json; charset=utf-8')
