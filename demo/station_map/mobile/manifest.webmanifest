@@ -1,0 +1,20 @@
+{
+  "id": "/",
+  "name": "Mưa Đà Nẵng · PBL6",
+  "short_name": "Mưa Đà Nẵng",
+  "description": "Dự báo lượng mưa 1–6 giờ và 3 ngày tới theo xã, phường ở Đà Nẵng.",
+  "lang": "vi",
+  "dir": "ltr",
+  "start_url": "/?source=app",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#102c3a",
+  "theme_color": "#102c3a",
+  "categories": ["weather"],
+  "icons": [
+    {"src": "/mobile/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "/mobile/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "/mobile/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}

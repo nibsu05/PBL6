@@ -34,3 +34,13 @@ Người vận hành chọn commit đã duyệt, cập nhật mã trong bản sa
 5. Kiểm tra từ mạng ngoài. Thành viên cần đi qua Cloudflare Access để xem bản đồ. Quản trị viên đăng nhập thêm tài khoản riêng của PBL6 để chạy tác vụ. Kiểm tra cả truy cập không có quyền trước khi chuyển tên miền chính sang tunnel.
 
 Máy chủ Python vẫn nghe trên loopback. Giữ máy và tunnel hoạt động để truy cập từ ngoài mạng. [Xác thực token tại máy chủ gốc](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/) · [Cấu hình Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/).
+
+## Bản đồ công khai và quản trị bằng tài khoản PBL6
+
+Dùng `--ward-only-host` để triển khai qua Cloudflare Tunnel với bản đồ công khai theo xã/phường. Người muốn xem dữ liệu từng trạm hoặc vào trang Theo dõi cần đăng nhập bằng tài khoản quản trị PBL6. Tạo tài khoản lần đầu qua loopback trên máy dự báo.
+
+```powershell
+.\.venv\Scripts\python.exe -X utf8 demo/station_map.py --port 8766 --ward-only-host www.dut2315-dubaoluongmua.click
+```
+
+Tạo tuyến tunnel từ hostname đã chọn đến `http://127.0.0.1:8766`. Cố định **HTTP Host Header** thành đúng hostname của tuyến. Trước khi đổi DNS chính, kiểm tra từ mạng ngoài để xác nhận khách mở được bản đồ theo xã/phường, còn các API dự báo từng trạm và điều khiển cập nhật yêu cầu đăng nhập. Ứng dụng phục vụ khách bằng tệp `public_update/pbl6-forecast.json` được tạo trong trang Theo dõi.

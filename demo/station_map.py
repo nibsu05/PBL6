@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
+import re
 import sqlite3
 import sys
 from threading import Event, Thread
@@ -34,17 +35,51 @@ ROUTES = {
     '/areas.css': (STATIC / 'areas.css', 'text/css; charset=utf-8'),
     '/map.js': (STATIC / 'map.js', 'application/javascript; charset=utf-8'),
     '/timeline.js': (STATIC / 'timeline.js', 'application/javascript; charset=utf-8'),
+    '/published-forecast.js': (STATIC / 'published-forecast.js', 'application/javascript; charset=utf-8'),
     '/areas.js': (STATIC / 'areas.js', 'application/javascript; charset=utf-8'),
     '/api/areas': (WARD_BOUNDARIES, 'application/geo+json; charset=utf-8'),
     '/api/area-outline': (WARD_BOUNDARIES.with_name('danang-outline.geojson'), 'application/geo+json; charset=utf-8'),
+    '/wards.json': (WARD_BOUNDARIES, 'application/geo+json; charset=utf-8'),
+    '/outline.json': (WARD_BOUNDARIES.with_name('danang-outline.geojson'), 'application/geo+json; charset=utf-8'),
     '/portal.css': (STATIC / 'portal.css', 'text/css; charset=utf-8'),
     '/portal.js': (STATIC / 'portal.js', 'application/javascript; charset=utf-8'),
     '/dashboard.js': (STATIC / 'dashboard.js', 'application/javascript; charset=utf-8'),
 }
+MOBILE = STATIC / 'mobile'
+MOBILE_ROUTES = {
+    '/manifest.webmanifest': (MOBILE / 'manifest.webmanifest', 'application/manifest+json; charset=utf-8'),
+    '/sw.js': (MOBILE / 'sw.js', 'application/javascript; charset=utf-8'),
+    '/mobile/mobile.css': (MOBILE / 'mobile.css', 'text/css; charset=utf-8'),
+    '/mobile/mobile.js': (MOBILE / 'mobile.js', 'application/javascript; charset=utf-8'),
+    '/mobile/offline.html': (MOBILE / 'offline.html', 'text/html; charset=utf-8'),
+    **{f'/mobile/{name}': (MOBILE / name, 'image/png')
+       for name in ('icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png')},
+}
+ROUTES.update(MOBILE_ROUTES)
 MEMBER_APIS = ('/api/status', '/api/verification', '/api/export.csv', '/api/export-forecast.csv',
                '/api/admin/alerts', '/api/admin/run-stations', '/api/admin/data-update', '/api/admin/public-snapshot')
 AUTH_COMMANDS = ('/api/account/setup', '/api/account/login', '/api/account/logout')
 ALERT_COMMANDS = ('/api/admin/alerts/read', '/api/admin/alerts/delete')
+WARD_GUEST_ROUTES = {
+    '/', '/login', '/api/account', '/pbl6-forecast.json', '/wards.json', '/outline.json',
+    '/map.css', '/portal.css', '/explore.css', '/areas.css', '/map.js', '/portal.js',
+    '/areas.js', '/timeline.js', '/published-forecast.js', *MOBILE_ROUTES,
+}
+
+
+def map_page(public=False):
+    """Return the shared map page with the phone layer, and the ward snapshot reader for public guests."""
+    markup = (STATIC / 'index.html').read_text(encoding='utf-8')
+    entry = '<script defer src="/map.js"></script>'
+    inserts = [('</head>', (MOBILE / 'head.html').read_text(encoding='utf-8') + '</head>'),
+               ('</body>', (MOBILE / 'body.html').read_text(encoding='utf-8') + '</body>')]
+    if public:
+        inserts.append((entry, '<script defer src="/published-forecast.js"></script>\n  ' + entry))
+    for marker, replacement in inserts:
+        if markup.count(marker) != 1:
+            raise ValueError('Unexpected map page template')
+        markup = markup.replace(marker, replacement)
+    return markup.encode('utf-8')
 
 
 class MapHandler(BaseHTTPRequestHandler):
@@ -75,16 +110,22 @@ class MapHandler(BaseHTTPRequestHandler):
 
     def external_request(self):
         access = getattr(self.server, 'remote_access', None)
-        return access is not None and self.headers.get('Host', '').lower() == access.hostname
+        return self.ward_site() or (access is not None and self.headers.get('Host', '').lower() == access.hostname)
 
-    def request_origin(self):
+    def ward_site(self):
+        return self.headers.get('Host', '').lower() in getattr(self.server, 'ward_hosts', ())
+
+    def request_origin(self, public_read=False):
         hosts = self.headers.get_all('Host', [])
-        if len(hosts) != 1 or self.headers.get('Sec-Fetch-Site') == 'cross-site':
+        cross_site = self.headers.get('Sec-Fetch-Site') == 'cross-site'
+        if len(hosts) != 1 or (cross_site and not (public_read and self.ward_site())):
             return None
         if hosts[0] == f'127.0.0.1:{self.server.server_port}':
             return f'http://{hosts[0]}'
         if not self.external_request():
             return None
+        if self.ward_site():
+            return f'https://{hosts[0].lower()}'
         tokens = self.headers.get_all('Cf-Access-Jwt-Assertion', [])
         if len(tokens) != 1 or not self.server.remote_access.authorize(tokens[0]):
             return None
@@ -97,20 +138,25 @@ class MapHandler(BaseHTTPRequestHandler):
         self.respond(303, b'', 'text/plain; charset=utf-8', {'Location': path})
 
     def do_GET(self):
-        if not self.request_origin():
-            self.reply_json({'error': 'access_required' if self.external_request() else 'local_access_only'}, 403)
-            return
         requested = urlsplit(self.path)
         path = requested.path
+        public_read = path in WARD_GUEST_ROUTES or path in ('/cuc-ngan', '/dashboard')
+        if not self.request_origin(public_read=public_read):
+            self.reply_json({'error': 'access_required' if self.external_request() else 'local_access_only'}, 403)
+            return
         if path == '/cuc-ngan':
             self.redirect('/?lead=h1')
             return
-        user = self.user()
+        # A shared link always starts in guest mode, even if a session cookie arrives with it.
+        user = None if self.headers.get('Sec-Fetch-Site') == 'cross-site' else self.user()
         if path == '/dashboard' and not user:
             self.redirect('/login')
             return
         if path == '/login' and user:
             self.redirect('/dashboard')
+            return
+        if self.ward_site() and not user and path not in WARD_GUEST_ROUTES:
+            self.reply_json({'error': 'login_required'}, 401)
             return
         if path in MEMBER_APIS and not user:
             self.reply_json({'error': 'login_required'}, 401)
@@ -119,6 +165,11 @@ class MapHandler(BaseHTTPRequestHandler):
             if path == '/api/account':
                 self.reply_json(dict(username=user, setup_required=not self.external_request()
                                      and self.server.accounts.owner() is None))
+            elif path == '/':
+                self.respond(200, map_page(public=self.ward_site() and not user), 'text/html; charset=utf-8')
+            elif path == '/pbl6-forecast.json' and self.ward_site():
+                bundle = self.server.data_update.state / 'public_update' / 'pbl6-forecast.json'
+                self.respond(200, bundle.read_bytes(), 'application/json; charset=utf-8')
             elif path == '/api/short-range':
                 self.reply_json(forecast_payload(available_forecasts(), bool(user)))
             elif path == '/api/forecast':
@@ -291,6 +342,8 @@ def main():
     parser.add_argument('--public-hostname', help='Hostname routed through a protected Cloudflare Tunnel')
     parser.add_argument('--access-team', help='Cloudflare Access team slug')
     parser.add_argument('--access-audience', help='Cloudflare Access application audience (AUD)')
+    parser.add_argument('--ward-only-host', action='append', default=[],
+                        help='HTTPS hostname with public ward data and authenticated PBL6 administration')
     args = parser.parse_args()
     remote_access = None
     remote_options = (args.public_hostname, args.access_team, args.access_audience)
@@ -302,10 +355,17 @@ def main():
             remote_access = CloudflareAccess(*remote_options)
         except (ValueError, ImportError) as error:
             parser.error(str(error))
+    label = r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?'
+    ward_hosts = frozenset(host.lower() for host in args.ward_only_host)
+    if any(not re.fullmatch(rf'(?:{label}\.)+[a-z]{{2,63}}', host) for host in ward_hosts):
+        parser.error('Use a public DNS hostname without scheme or port for --ward-only-host')
+    if remote_access and remote_access.hostname in ward_hosts:
+        parser.error('Use distinct hostnames for Access and public ward data')
     state = args.state_dir.resolve()
     state.mkdir(parents=True, exist_ok=True)
     with ThreadingHTTPServer(('127.0.0.1', args.port), MapHandler) as server:
         server.remote_access = remote_access
+        server.ward_hosts = ward_hosts
         server.accounts = Accounts(state / 'accounts.sqlite')
         server.monitor = SourceMonitor(state)
         server.data_update = MapUpdate(state)
