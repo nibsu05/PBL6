@@ -29,7 +29,8 @@ class MobileLayerTests(unittest.TestCase):
     def test_page_adds_one_phone_layer_and_keeps_the_map(self):
         for public in (False, True):
             page = map_page(public).decode('utf-8')
-            for part in ('id="m-nav"', 'id="m-splash"', 'rel="manifest"', '/mobile/mobile.js', 'id="map"', '/map.js"'):
+            for part in ('id="m-nav"', 'id="m-splash"', 'id="m-alerts"', 'rel="manifest"', '/mobile/mobile.js',
+                         '/mobile/alerts.js', 'id="map"', '/map.js"'):
                 self.assertEqual(page.count(part), 1, (public, part))
             self.assertEqual(page.count('/published-forecast.js'), int(public))
 
@@ -46,6 +47,8 @@ class MobileLayerTests(unittest.TestCase):
         self.assertIn('event.request.mode !== "navigate"', worker)
         for data in ('pbl6-forecast.json', '/api/'):
             self.assertNotIn(data, worker)
+        # Notification clicks may only open pages on this site.
+        self.assertIn('url.origin === self.location.origin ? url.href', worker)
 
 
 if __name__ == '__main__':

@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT))
 
 from demo.station_map_alerts import AdminAlerts
 from demo.station_map_live import read_optional, timestamp
-from demo.station_map_nowcast import HOURLY, ISSUE_DELAY, hourly_index
+from demo.station_map_nowcast import HOURLY, ISSUE_DELAY, hourly_index, attach_m5
 from scripts.evaluate_station_nowcast import bilstm_forecasts, rain_tree_forecasts, read_fit
 from scripts.prepare_station_nowcast_replay import to_depth
 from src import station_nowcast as ns, station_nowcast_alerts as alerts
@@ -140,6 +140,39 @@ def alert_research(stations, features, indices, forecasts):
     )
 
 
+def record_m5(state, origin):
+    # Opt in only after offline checks. Retain the original six R leads for push
+    # and comparisons. A partial cluster must not receive zeros or R as M5.
+    from scripts.predict_m5_vrain import MODEL_DIR, Predictor, snapshot
+    enabled = read_optional(MODEL_DIR.parent / "enabled.json")
+    if not enabled:
+        return None
+    folder = state / "issuances" / issue_id(origin)
+    target = state / "m5_vrain" / (folder.name + ".json")
+    if target.exists():
+        return dict(status="already_recorded")
+    now = utcnow()
+    if not origin <= now < origin + ISSUE_DELAY or not hourly_index(folder, now):
+        return dict(status="skipped", reason="outside_window_or_no_inputs")
+    evaluation = read_optional(MODEL_DIR.parent / "evaluated.json")
+    if (not evaluation or enabled["bundle"] != evaluation["bundle"]
+            or sha(MODEL_DIR / "manifest.json") != evaluation["bundle"]
+            or sha(ROOT / "scripts/predict_m5_vrain.py") != evaluation["forecast_code"]):
+        raise ValueError("M5-Vrain release differs from the evaluated version")
+    index, window = snapshot(folder)
+    result = Predictor().predict(window, origin)
+    recorded = utcnow()
+    if recorded >= origin + ISSUE_DELAY:
+        return dict(status="skipped", reason="late_prediction")
+    if not result["by_station"]:
+        return dict(status="skipped", reason="no_complete_cluster")
+    result.update(issue_utc=index["issue_utc"], recorded_utc=recorded.isoformat(),
+                  input_sha256=index["input_sha256"], forecast_sha256=index["forecast_sha256"])
+    write_json(target, result)
+    return dict(status="recorded", recorded_utc=result["recorded_utc"], stations=len(result["by_station"]),
+                missing_clusters=result["missing_clusters"], version=result["version"])
+
+
 def record_forecast(state, folder, source, origin, probe):
     clocks = pd.date_range(end=origin, periods=ns.HISTORY, freq="h")
     window, records = source.matrix(clocks)
@@ -199,10 +232,12 @@ def record_forecast(state, folder, source, origin, probe):
 
 def score_forecast(frame, forecasts):
     results = []
-    for model in MODELS:
+    optional = ("M5_Vrain",) if any("M5_Vrain" in r["forecasts"] for r in forecasts.values()) else ()
+    for model in MODELS + optional:
         for lead, (_, target) in enumerate(frame.iterrows(), 1):
-            prediction = np.asarray([forecasts[s]["forecasts"][model][lead - 1] for s in frame.columns])
-            valid = target.notna().to_numpy()
+            prediction = np.asarray([forecasts[s]["forecasts"].get(model, [None]*6)[lead - 1]
+                                     for s in frame.columns], dtype=float)
+            valid = target.notna().to_numpy() & np.isfinite(prediction)
             if not valid.any():
                 continue
             observed = target.to_numpy()[valid]
@@ -249,8 +284,10 @@ def verify_due(state, source, now):
         truth = truth.reindex(columns=list(data["by_station"]))
         if not truth.notna().any(axis=1).all():
             continue
+        m5_time = attach_m5(folder, index, data["by_station"], now)
         write_json(result, dict(
             issue_utc=origin.isoformat(), verified_utc=utcnow().isoformat(),
+            **({"m5_recorded_utc": m5_time} if m5_time else {}),
             forecast_sha256=index["forecast_sha256"], gauge_sources=records,
             source_folder=source.folder.relative_to(state).as_posix(),
             by_station={sid: to_depth(truth[sid]) for sid in truth},
@@ -329,6 +366,12 @@ def run(state, probe=False):
             forecast = dict(status="failed", reason="hourly_job_error", error_type=type(error).__name__)
         report = dict(issue_utc=origin.isoformat(), started_utc=started.isoformat(), **forecast)
         if not probe:
+            if forecast["status"] in ("recorded", "already_recorded"):
+                try:
+                    if m5 := record_m5(state, origin):
+                        report["m5_vrain"] = m5
+                except (OSError, ValueError, KeyError, RuntimeError, ImportError, TypeError) as error:
+                    report["m5_vrain"] = dict(status="failed", error=type(error).__name__)
             # No truth is loaded into a forecast. A verification problem can be retried
             # without changing the result of the issue we have just saved.
             source = Observations(fresh_attempt(state, origin))

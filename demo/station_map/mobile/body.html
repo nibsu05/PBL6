@@ -31,7 +31,7 @@
     <div class="m-card">
       <h3>Đọc bản đồ</h3>
       <dl>
-        <dt>1h – 6h</dt><dd>Lượng mưa trong từng giờ sắp tới.</dd>
+        <dt>+1, +3, +6 giờ</dt><dd>Mỗi mốc là lượng mưa trong một giờ. Ví dụ, phát lúc 10h thì +3 là mưa từ 12h đến 13h.</dd>
         <dt>Ngày 1 – 3</dt><dd>Tổng mưa 24 giờ, tính từ 19h hôm trước đến 19h.</dd>
         <dt>Màu xã, phường</dt><dd>Mức cao nhất trong các trạm đo nằm trong ranh giới.</dd>
         <dt>Vùng xám</dt><dd>Chưa có số cho kỳ đang xem.</dd>
@@ -39,11 +39,56 @@
     </div>
     <div class="m-card">
       <h3>Nguồn và phương pháp</h3>
-      <p>Mô hình LightGBM học từ mưa đo tại trạm Vrain và dự báo khí tượng GFS của NOAA. Dự báo được tính lại theo lịch trên máy chủ của nhóm.</p>
+      <p>LightGBM R là mặc định của bản đồ giờ và dùng cho thông báo cả sáu giờ. Khi có dự báo M5-Vrain, chọn lớp thử nghiệm trong Công cụ để xem kết quả từ các trạm cùng cụm.</p>
+      <p>Dự báo ngày dùng LightGBM B với dữ liệu trạm và khí tượng GFS của NOAA. Mở Công cụ để xem GFS gốc khi có dữ liệu.</p>
       <p class="m-muted">Ranh giới tinhthanhpho.com (CC BY 4.0) · Bản đồ nền © OpenStreetMap.</p>
     </div>
     <p class="m-note">Kết quả của đồ án PBL6, Trường Đại học Bách khoa – Đại học Đà Nẵng. Phục vụ học tập và nghiên cứu, không thay bản tin của cơ quan khí tượng.</p>
     <a class="m-admin" href="/login">Đăng nhập quản trị</a>
+  </section>
+
+  <section id="m-alerts" class="m-about m-alerts" aria-labelledby="m-alerts-title" hidden>
+    <header class="m-sheet-head">
+      <h2 id="m-alerts-title">Thông báo mưa</h2>
+      <p>Báo về điện thoại khi xã, phường của bạn sắp có mưa đáng chú ý.</p>
+    </header>
+    <div id="m-alerts-blocked" class="m-card m-callout" hidden><p id="m-alerts-blocked-text"></p></div>
+    <div class="m-card">
+      <label class="m-switch">
+        <span><strong>Nhận thông báo</strong><small id="m-alerts-state">Đang tắt</small></span>
+        <input id="m-alerts-on" type="checkbox" role="switch">
+      </label>
+    </div>
+    <fieldset id="m-alerts-form" class="m-alerts-form" disabled>
+      <legend class="m-hidden">Cài đặt thông báo</legend>
+      <div class="m-card">
+        <h3>Khu vực</h3>
+        <label class="m-field" for="m-home">Nơi bạn sống</label>
+        <select id="m-home"><option value="">Chọn xã, phường</option></select>
+        <label class="m-switch m-switch-split">
+          <span><strong>Theo vị trí hiện tại</strong><small id="m-here-state">Báo thêm cho nơi bạn đang ở, cập nhật mỗi khi mở ứng dụng.</small></span>
+          <input id="m-here-on" type="checkbox" role="switch">
+        </label>
+      </div>
+      <div class="m-card">
+        <h3>Báo khi nào</h3>
+        <label class="m-check">
+          <input id="m-daily" type="checkbox" checked>
+          <span><strong>Mưa ngày mai</strong><small>Tổng 24 giờ đến 19h hôm sau, gửi sau lượt dự báo 19h.</small></span>
+        </label>
+        <label class="m-check">
+          <input id="m-hourly" type="checkbox" checked>
+          <span><strong>Mưa trong 6 giờ tới</strong><small>LightGBM R xét cả sáu giờ, gửi nhiều nhất 3 giờ một lần khi đạt ngưỡng.</small></span>
+        </label>
+        <div class="m-segment" role="radiogroup" aria-label="Mức mưa cần báo">
+          <label><input type="radio" name="m-level" value="strong" checked><span>Mưa to<small>≥25 mm/ngày · ≥5 mm/giờ</small></span></label>
+          <label><input type="radio" name="m-level" value="moderate"><span>Cả mưa vừa<small>≥10 mm/ngày · ≥1 mm/giờ</small></span></label>
+        </div>
+      </div>
+      <button id="m-test" class="m-admin m-test" type="button">Gửi thông báo thử</button>
+    </fieldset>
+    <p id="m-alerts-feedback" class="m-feedback" role="status"></p>
+    <p class="m-note">Máy chủ chỉ lưu địa chỉ nhận thông báo do trình duyệt cấp và mã xã, phường. Vị trí được đổi thành xã, phường ngay trên điện thoại, tọa độ không rời máy. Không gửi tự động từ 22h đến 6h. Đây là dự báo thử nghiệm, có thể báo nhầm hoặc bỏ sót.</p>
   </section>
 
   <nav id="m-nav" class="m-nav" aria-label="Menu chính">
@@ -58,6 +103,10 @@
     <button type="button" data-tab="time">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 9.5h17M8 3v4M16 3v4M7.5 13.5h2M11 13.5h2M14.5 13.5h2M7.5 16.8h2M11 16.8h2"/></svg>
       <span>Lịch dự báo</span>
+    </button>
+    <button type="button" data-tab="alerts">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 2H5zM10 20.5a2.2 2.2 0 0 0 4 0"/></svg>
+      <span>Thông báo</span>
     </button>
     <button type="button" data-tab="about">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.2M12 7.8v.1"/></svg>

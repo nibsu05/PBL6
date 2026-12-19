@@ -38,6 +38,7 @@ const probabilityBins = [
   {limit: Infinity, label: "80–100", color: "#742c35"},
 ];
 const rainLayers = {
+  m5: {label: "M5-Vrain · thử nghiệm", field: "m5_vrain_mm"},
   lightgbm: {label: "LightGBM", field: "predicted_mm"},
   bilstm: {label: "Bi-LSTM R", field: "bilstm_mm"},
   persistence: {label: "Giữ mưa", field: "persistence_mm"},
@@ -125,23 +126,35 @@ function periodUnit() {
   return hourly() ? "mm/1 giờ" : "mm/24 giờ";
 }
 
-function forecastModel() {
-  return hourly() ? "LightGBM R" : "LightGBM B";
+function modelLayers() {
+  const window = currentWindow();
+  if (!hourly()) return !publication || window.comparison ? ["lightgbm", "gfs"] : ["lightgbm"];
+  const keys = publication ? ["lightgbm"] : ["lightgbm", "bilstm", "persistence"];
+  const exact = state.activeSlot.key === window.lead && ["h1", "h3", "h6"].includes(window.lead);
+  if (exact && (publication ? window.comparison : window.points.some((p) => Number.isFinite(p.m5_vrain_mm)))) {
+    keys.splice(1, 0, "m5");
+  }
+  return keys;
 }
 
-function modelLayers() {
-  return hourly() ? ["lightgbm", "bilstm", "persistence"] : ["lightgbm", "gfs"];
+function activeModel() {
+  const layers = modelLayers();
+  return layers.includes(state.mapLayer) ? state.mapLayer : layers[0];
+}
+
+function forecastModel() {
+  return layerLabel(activeModel());
 }
 
 function layerAllowed(key) {
   if (observed()) return key === "vrain";
-  if (publication) return key === "lightgbm";
+  if (publication) return modelLayers().includes(key);
   if (privateLayers.includes(key)) return state.member;
   return modelLayers().includes(key) || (key === "probability" && !hourly());
 }
 
 function layerLabel(key) {
-  return key === "lightgbm" ? forecastModel() : rainLayers[key].label;
+  return key === "lightgbm" ? (hourly() ? "LightGBM R" : "LightGBM B") : rainLayers[key].label;
 }
 
 function namedStation(id) {
@@ -162,7 +175,7 @@ function measurement(point, field) {
 }
 
 function difference(point) {
-  const prediction = measurement(point, "predicted_mm");
+  const prediction = measurement(point, rainLayers[activeModel()].field);
   const observed = measurement(point, "observed_mm");
   return prediction === null || observed === null ? null : prediction - observed;
 }
@@ -409,7 +422,7 @@ function syncUrl() {
   url.searchParams.delete("history");
   if (!element("station-panel").hidden && state.stationId) url.searchParams.set("station", state.stationId);
   else url.searchParams.delete("station");
-  if (!observed() && state.mapLayer !== "lightgbm") url.searchParams.set("layer", state.mapLayer);
+  if (!observed() && state.mapLayer !== modelLayers()[0]) url.searchParams.set("layer", state.mapLayer);
   else url.searchParams.delete("layer");
   window.history.replaceState(null, "", url);
 }
@@ -459,6 +472,7 @@ function setTimeline() {
     : forward ? state.data.publication?.slots ??
         todayHours(state.data.snapshots, state.rainHours, now).concat(upcoming(state.data.snapshots, now))
       : singleIssue(state.pinnedIssue);
+  state.slots = state.slots.filter(({key}) => !["h2", "h4", "h5"].includes(key));
   const requested = state.slots.find(({key}) => key === state.slotKey);
   const choices = forward ? state.slots.filter(({key}) => !key.startsWith("p")) : state.slots;
   const available = choices.filter((slot) => slot.available);
@@ -468,7 +482,7 @@ function setTimeline() {
   state.selectedIssue = slot.issue ?? {id: "", issue_utc: slot.window.start_utc, windows: [slot.window]};
   if (forward && !slot.key.startsWith("p")) state.futureKey = slot.key;
   if (observed()) state.mapLayer = "vrain";
-  else if (previous === "observed") state.mapLayer = "lightgbm";
+  else if (previous === "observed" || !state.mapLayer || state.autoModel) state.mapLayer = modelLayers()[0];
 }
 
 function chooseSlot(key) {
@@ -541,7 +555,8 @@ function renderTimeline() {
       button.dataset.mode = window.mode;
       button.style.flexGrow = hours;
       button.disabled = !available;
-      button.title = windowLabel(window) + " · " + validity(window);
+      if (/^h[136]$/.test(key)) button.textContent = "+" + key.slice(1);
+      button.title = (button.textContent ? "Giờ " + key.slice(1) + " · " : "") + windowLabel(window) + " · " + validity(window);
       button.setAttribute("aria-label", button.title);
     }
   }
@@ -643,10 +658,12 @@ function renderChart() {
     chart.hidden = true;
     return;
   }
-  const windows = state.selectedIssue.windows.filter((window) => window.hours === currentWindow().hours)
+  const windows = state.selectedIssue.windows.filter((window) => window.hours === currentWindow().hours &&
+      (window.hours !== 1 || ["h1", "h3", "h6"].includes(window.lead)))
     .map((window) => ({...window, point: window.points.find((point) => point.station_id === state.stationId)}));
-  const comparators = modelLayers().slice(1);
-  const keys = state.member ? ["lightgbm", "vrain"] : ["lightgbm"];
+  const primary = activeModel();
+  const comparators = modelLayers().filter((key) => key !== primary);
+  const keys = state.member ? [primary, "vrain"] : [primary];
   if (state.showComparators) keys.push(...comparators);
   const series = keys.map((key) => ({key, field: rainLayers[key].field, label: layerLabel(key)}));
   const values = windows.flatMap(({point}) => series.map(({field}) => measurement(point, field)));
@@ -656,7 +673,7 @@ function renderChart() {
   const max = Math.max(tick, Math.ceil(Math.max(...values.filter((value) => value !== null)) / tick) * tick);
   const caption = add(chart, "figcaption", undefined, "chart-heading");
   add(caption, "span", state.member ? "Dự báo và thực đo" : "Diễn biến dự báo");
-  const toggle = add(caption, "button", hourly() ? "Hiện đối chứng" : "Hiện GFS", "chart-toggle");
+  const toggle = add(caption, "button", state.showComparators ? "Ẩn đối chứng" : "Hiện đối chứng", "chart-toggle");
   toggle.type = "button";
   toggle.setAttribute("aria-pressed", String(Boolean(state.showComparators)));
   toggle.addEventListener("click", () => {
@@ -710,7 +727,7 @@ function renderChart() {
       }
       add(row, "span", formatAmount(value), "chart-number");
     }
-    const predicted = measurement(point, "predicted_mm");
+    const predicted = measurement(point, rainLayers[primary].field);
     const observed = measurement(point, "observed_mm");
     if (state.member && predicted !== null && observed !== null) {
       add(group, "span", "Sai lệch " + formatAmount(predicted - observed, true) + " mm", "chart-delta");
@@ -780,7 +797,7 @@ function renderStation() {
       add(pair, "dd", value);
     }
     if (state.member && observed === null) add(detail, "p", "Chưa có số đo đối chiếu cho kỳ này.", "detail-note");
-    if (hourly() || window.lead === "d1") showOverlap(detail);
+    if (state.mapLayer === "lightgbm" && (hourly() || window.lead === "d1")) showOverlap(detail);
   }
   renderChart();
   highlightStation();
@@ -960,7 +977,7 @@ function showAllAreas() {
 
 function renderAreaPanel() {
   const [wet, heavy] = thresholds();
-  state.listLayer = observed() ? "vrain" : modelLayers().includes(state.mapLayer) ? state.mapLayer : "lightgbm";
+  state.listLayer = observed() ? "vrain" : activeModel();
   const field = rainLayers[state.listLayer].field;
   element("rain-title").textContent = observed() ? "Nơi ghi nhận có mưa" : "Nơi dự kiến có mưa";
   element("rain-toggle-label").textContent = observed() ? "Mưa đã đo" : "Nơi có mưa";
@@ -987,8 +1004,12 @@ function renderAreaPanel() {
   renderAreaDetail();
 }
 
+function publishedLayer() {
+  return ["m5", "gfs"].includes(state.mapLayer) ? currentWindow().comparison : currentWindow();
+}
+
 function publishedArea(code, wet) {
-  const row = currentWindow().areaRows?.get(code);
+  const row = publishedLayer().areaRows?.get(code);
   const value = row?.rainfall_mm ?? null;
   const expected = row?.expected ?? state.data.publication.slots[0].window.areaRows.get(code)?.expected ?? 0;
   return {value, valid: row?.available ?? 0, expected,
@@ -1017,14 +1038,15 @@ function highlightList() {
 function renderMapLayer() {
   const byArea = state.view === "area";
   const window = currentWindow();
-  const available = publication ? window.stations_with_measurement ?? window.stations_with_forecast ?? 0
+  const available = publication ? window.stations_with_measurement ?? publishedLayer().stations_with_forecast ?? 0
     : state.activeStations.filter(({station_id}) => mapValue(state.points.get(station_id)) !== null).length;
   const expected = publication ? window.scope ?? state.data.publication.slots[0].window.scope : state.activeStations.length;
   const count = available + "/" + expected + " trạm có số";
   element("coverage").textContent = count;
   for (const button of layerButtons) {
     button.hidden = !layerAllowed(button.dataset.layer);
-    if (button.dataset.layer === "lightgbm") button.textContent = forecastModel();
+    if (button.dataset.layer === "lightgbm") button.textContent = layerLabel("lightgbm");
+    if (button.dataset.layer === "difference") button.textContent = "Sai lệch " + layerLabel(modelLayers()[0]) + " − Vrain";
     button.setAttribute("aria-pressed", String(button.dataset.layer === state.mapLayer));
   }
   for (const button of viewButtons) {
@@ -1061,12 +1083,13 @@ function renderMapLayer() {
 function renderIssueStatus() {
   const window = currentWindow();
   const selected = state.selectedIssue;
+  const savedAt = state.mapLayer === "m5" ? window.m5_recorded_utc ?? window.comparison?.recorded_utc : window.recorded_utc;
   const label = observed() ? "Lượng mưa thực đo Vrain của kỳ đang xem." :
     window.mode === "missing" ? "Chưa có dữ liệu cho kỳ đã chọn." :
     window.mode === "supplemental" ? "Tính bù lúc " + localTime(window.recorded_utc) +
       " theo mốc " + localTime(selected.issue_utc) + " (VN)." :
-    window.recorded_utc ? "Mốc dữ liệu " + localTime(selected.issue_utc) +
-      " · Công bố " + localTime(window.recorded_utc) + " (VN)." :
+    savedAt ? "Mốc dữ liệu " + localTime(selected.issue_utc) +
+      " · Ghi lúc " + localTime(savedAt) + " (VN)." :
     hourly() ? "Phát lại từ 24 giờ mưa Vrain." :
       selected.gfs_init_utc ? "GFS khởi tạo lúc " + localTime(selected.gfs_init_utc) + " (VN)." : "Dự báo lượng mưa ngày.";
   const saved = publication ? "Bản lưu " + localTime(state.data.publication.captured_utc) + " (VN). " : "";
@@ -1080,7 +1103,10 @@ function render() {
   const active = new Set(state.activeStations.map(({station_id}) => station_id));
   state.points = new Map(window.points.filter(({station_id}) => active.has(station_id))
     .map((point) => [point.station_id, point]));
-  if (!layerAllowed(state.mapLayer)) state.mapLayer = "lightgbm";
+  if (!layerAllowed(state.mapLayer)) {
+    state.mapLayer = modelLayers()[0];
+    state.autoModel = true;
+  }
   issueControl.value = state.selectedIssue.id;
   renderIssueStatus();
   element("rain-period").textContent = activePeriodName() + " · " + validity(window)
@@ -1109,7 +1135,7 @@ async function loadForecasts() {
 function applyViewer() {
   element("monitor-link").hidden = !state.member;
   if (!state.member) {
-    element("account-link").hidden = Boolean(publication);
+    element("account-link").hidden = false;
     element("account-name").hidden = true;
     element("sign-out").hidden = true;
   }
@@ -1176,7 +1202,7 @@ async function start() {
     const pinned = data.snapshots.find(({id}) => id === query.get("issue"));
     const legacy = ["1", "2", "3"].includes(query.get("day")) ? "d" + query.get("day") : null;
     const lead = query.get("lead") ?? legacy ?? "h1";
-    const futureKey = /^(h[1-6]|d[1-3])$/.test(lead) ? lead : "h1";
+    const futureKey = /^(h[136]|d[1-3])$/.test(lead) ? lead : "h1";
     const historyDay = query.get("rainDay");
     const historyHour = publication ? null : query.get("rainHour");
     const timeView = pinned ? "issue" : historyDay ? "past" : "future";
@@ -1185,7 +1211,7 @@ async function start() {
     const view = publication || (geometry.shapes.length && !stationId && query.get("view") !== "station") ? "area" : "station";
     const areaCode = view === "area" && geometry.shapes.some(({code}) => code === query.get("area")) ? query.get("area") : null;
     const scope = !publication && (query.get("scope") === "all" || (stationId && !data.shared_stations.includes(stationId))) ? "all" : "common";
-    state = {data, stationId, scope, mapLayer: requestedLayer ?? "lightgbm",
+    state = {data, stationId, scope, mapLayer: requestedLayer, autoModel: !requestedLayer,
              member: data.viewer === "member", timeView, pinnedIssue: pinned, futureKey,
              slotKey: timeView === "past" ? historyDay : timeView === "future" && historyHour ? "p" + historyHour : futureKey,
              rainHistory: data.publication?.observedDays ?? [], rainHours: [], view, areaCode: null, boundaries, geometry, outline,
@@ -1261,6 +1287,8 @@ async function start() {
     for (const button of layerButtons) {
       button.addEventListener("click", () => {
         state.mapLayer = button.dataset.layer;
+        state.autoModel = false;
+        renderIssueStatus();
         renderMapLayer();
         if (state.stationId) renderStation();
         syncUrl();

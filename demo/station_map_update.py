@@ -91,10 +91,16 @@ def forecast_result(result):
         stations, expected = result.get("stations"), result.get("stations_expected")
         at = timestamp(result["issue_utc"]).astimezone(VIETNAM).strftime("%H:%M %d/%m")
         detail = f"Đã ghi lượt {at} cho {stations}/{expected} trạm."
+        m5 = result.get("m5_vrain", {})
+        if m5.get("status") == "recorded":
+            detail += f" M5-Vrain có {m5['stations']}/56 trạm ở Giờ 1, 3 và 6."
+        elif m5.get("status") in ("failed", "skipped"):
+            detail += " Chưa có M5-Vrain. Bản đồ giờ dùng LightGBM R."
         if result.get("verification_error"):
             detail += " Chưa thu xong thực đo để đối chiếu."
             return "warning", detail
-        return ("warning" if stations != expected else "done"), detail
+        partial = stations != expected or (m5 and m5.get("stations") != 56)
+        return ("warning" if partial else "done"), detail
     if status == "already_recorded":
         return "done", "Đã có dự báo cho mốc này."
     reason = result.get("reason")
@@ -184,7 +190,7 @@ class MapUpdate:
                 sleep(min(seconds, 15))
         if utcnow() >= origin + ISSUE_DELAY or utcnow().replace(minute=0, second=0, microsecond=0) != origin:
             return "skipped", "Đã hết khung phát. Bấm cập nhật lại để chọn mốc hiện tại."
-        self.step("hourly", "running", "Đang lấy 24 giờ mưa đầu vào và chạy dự báo 1–6 giờ.")
+        self.step("hourly", "running", "Đang thu mưa Vrain và tính dự báo theo giờ cho bản đồ và thông báo.")
         from scripts.run_station_nowcast_hourly import run
         return forecast_result(run(self.state / "hourly"))
 

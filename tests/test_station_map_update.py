@@ -1,15 +1,65 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
 import unittest
 from unittest.mock import patch
 
-from demo.station_map_public_snapshot import aggregate, future_windows
+from demo.station_map_public_snapshot import aggregate, build_snapshot, future_windows
+from demo.station_map_nowcast import attach_m5
 from demo.station_map_update import MapUpdate, hourly_window
 
 
 class ManualUpdateTests(unittest.TestCase):
+    def test_m5_must_match_issuance_and_be_recorded_in_time(self):
+        origin = datetime(2026, 12, 19, 4, tzinfo=timezone.utc)
+        at = lambda minute: (origin + timedelta(minutes=minute)).isoformat()
+        index = dict(issue_utc=at(0), recorded_utc=at(5), input_sha256="input",forecast_sha256="forecast")
+        original = dict(index, name="M5-Vrain", leads=[1,3,6], recorded_utc=at(7), by_station={"A":[0,3,6]})
+        now = origin + timedelta(minutes=16)
+        with TemporaryDirectory() as d:
+            folder = Path(d) / "issuances" / "test"
+            output = Path(d) / "m5_vrain/test.json"
+            output.parent.mkdir()
+            rows = {"A":{"forecasts":{}}, "B":{"forecasts":{}}}
+            for change in (dict(input_sha256="wrong"),dict(recorded_utc=at(15)),dict(recorded_utc=at(3)),
+                           dict(leads=[1,2,3]),dict(by_station={"A":[1,2,-1]})):
+                output.write_text(json.dumps(dict(original, **change)))
+                self.assertIsNone(attach_m5(folder,index,rows,now))
+                self.assertNotIn("M5_Vrain", rows["A"]["forecasts"])
+            output.write_text(json.dumps(original))
+            self.assertEqual(attach_m5(folder,index,rows,now), at(7))
+            self.assertEqual(rows["A"]["forecasts"]["M5_Vrain"],[0,None,3,None,None,6])
+            self.assertNotIn("M5_Vrain",rows["B"]["forecasts"])
+
+    def test_public_comparisons_preserve_the_notification_feed(self):
+        origin = datetime(2026, 12, 19, 12, tzinfo=timezone.utc)
+        at = lambda h: (origin + timedelta(hours=h)).isoformat()
+        w = dict(mode="prospective",start_utc=at(0),recorded_utc=at(0))
+        points = [dict(station_id="private_id", predicted_mm=2, m5_vrain_mm=0, gfs_mm=4)]
+        windows = [dict(w, lead="h1", hours=1, end_utc=at(1),points=points, m5_recorded_utc=at(.1)),
+                   dict(w, lead="d1", hours=24, end_utc=at(24), points=points)]
+        forecast = dict(shared_stations=["private_id"],stations=[],snapshots=[dict(issue_utc=at(0),windows=windows)])
+        with (
+            TemporaryDirectory() as d,
+            patch("demo.station_map_public_snapshot.station_forecasts", return_value=forecast),
+            patch("demo.station_map_public_snapshot.rain_history",return_value=dict(days=[])),
+            patch("demo.station_map_public_snapshot.ward_members",return_value={"ward":["private_id"]}),
+        ):
+            path = Path(d) / "boundaries"
+            path.write_text("{}")
+            result = build_snapshot(Path(d), origin + timedelta(minutes=7), path)
+            self.assertNotIn("private_id",json.dumps(result))
+            periods = result["periods"]
+            self.assertEqual(len(periods),9)
+            self.assertEqual(periods[0]["rows"][0]["rainfall_mm"],2)
+            self.assertEqual(periods[0]["alternative"]["rows"][0]["rainfall_mm"],0)
+            self.assertEqual(periods[6]["alternative"]["rows"][0]["rainfall_mm"],4)
+            windows[0]["lead"] = "h3"
+            rolled = build_snapshot(Path(d), origin + timedelta(minutes=7), path)
+            self.assertNotIn("alternative", rolled["periods"][0])
+
     def test_hour_runs_in_the_current_window_or_waits_for_next(self):
         for minute, hour in ((2, 9), (9, 9), (12, 10), (59, 10)):
             now = datetime(2026, 12, 17, 9, minute, tzinfo=timezone.utc)

@@ -4,7 +4,7 @@
 
 Giao diện mặc định dùng **57 trạm chung** và lớp xã, phường cho cả hai nhánh. Mở **Công cụ → Phạm vi trạm** để hiện toàn bộ 79 trạm giờ hoặc 57 trạm ngày. **Nơi có mưa** mở danh sách bên trái, có tìm tên, lọc ngưỡng theo kỳ và xem số trạm. Bấm lại xã/phường đang chọn để trở về toàn vùng và danh sách khu vực. Trên màn hình nhỏ, bảng khu vực mở từ dưới.
 
-Kéo lùi trong dải hôm nay để xem các giờ đã qua kể từ 00h, rồi kéo tiếp để xem sáu giờ tới. Các giờ đã qua ưu tiên thực đo Vrain. Bản dự báo giờ đã lưu có thể xem tại kỳ tương ứng. Ba kỳ dự báo ngày ghi ngày kết thúc kỳ mưa 19h–19h. Ví dụ ngày 25/11, ba kỳ ngày kết thúc vào 26, 27 và 28/11. Kỳ chưa có số được tô tối và khóa. Mở **Công cụ → Lần phát dự báo** để chọn một lượt lưu hoặc phát lại cụ thể.
+Kéo lùi trong dải hôm nay để xem các giờ đã qua từ 00h. Các giờ đã qua ưu tiên thực đo Vrain. Bản đồ hiển thị Giờ 1, 3 và 6. Mỗi mốc có độ dài một giờ. Ví dụ, phát lúc 10h thì Giờ 3 là 12h–13h. Ba kỳ ngày ghi ngày kết thúc kỳ mưa 19h–19h. Kỳ chưa có số được tô tối và khóa. Mở **Công cụ → Lần phát dự báo** để chọn một lượt lưu hoặc phát lại cụ thể.
 
 Mũi tên trái cạnh thanh mở tổng mưa Vrain của bảy ngày vừa qua, theo kỳ 19h–19h. Mỗi tổng tại trạm cần đủ 24 giá trị giờ hợp lệ. Các ngày có bản dự báo lưu cũng có thể xem theo đúng kỳ. Mũi tên phải trở về các kỳ sắp tới. Cả tổng mưa ngày và số đo giờ đã qua trong hôm nay đều mở xem trực tiếp.
 
@@ -14,10 +14,11 @@ Chú giải **Mức mưa** ở góc dưới phải ghi tên mức mưa và dải
 
 Bản đồ mặc định ở chế độ **Chỉ Đà Nẵng**, ẩn bản đồ nền ngoài đường bao. Chọn **Bản đồ đầy đủ** để mở bản đồ nền như cũ. Khi chọn xã/phường, ô chi tiết ghi số trạm có dữ liệu đứng sau giá trị cao nhất. Mốc phát, chế độ trực tiếp hay phát lại và kỳ hiệu lực hiện cạnh thanh thời gian.
 
-Nhánh giờ có LightGBM R, Bi-LSTM R và giữ mưa vừa đo. Nhánh ngày có LightGBM B, GFS và xác suất đạt 50 mm trong 24 giờ. Sau đăng nhập có Vrain thực đo, sai lệch và CSV của đúng kỳ, phạm vi đang xem. Trang Theo dõi vẫn cho đối chiếu theo lượt ngày và xem trạng thái nguồn.
+Khi có lượt M5-Vrain đã ghi đúng hạn, chọn lớp thử nghiệm này trong **Công cụ → Lớp hiển thị**. Mô hình đọc 13 số đo liên tiếp cuối cùng trong gói Vrain 24 giờ để tạo 12 bước cho 56 trạm thuộc 8 cụm. Cụm thiếu trạm đầu vào sẽ khuyết cả cụm. Các trạm ngoài phạm vi M5 cũng để khuyết. LightGBM R vẫn là mặc định của bản đồ giờ và cung cấp sáu giờ liên tiếp cho thông báo mưa. Các lớp đối chứng riêng ở chế độ trạm gồm Bi-LSTM R và giữ mưa vừa đo.
+
+Nhánh ngày dùng LightGBM B và có thêm GFS gốc trong **Công cụ → Lớp hiển thị**. Khách công khai chỉ xem tổng hợp theo xã/phường. Giao diện trạm có thêm xác suất ≥50 mm trong 24 giờ. Sau đăng nhập có Vrain thực đo, sai lệch và CSV của đúng kỳ, phạm vi đang xem. Trang Theo dõi cho đối chiếu theo lượt ngày và xem trạng thái nguồn.
 
 Bấm vào tên trạm để xem **Dự báo và thực đo** theo từng kỳ, số mm lệch và các đối chứng bật thêm. Bấm vào nhãn một kỳ trong biểu đồ để đổi kỳ trên bản đồ.
-
 
 ## Cập nhật bản demo trên GitHub Pages
 
@@ -74,12 +75,38 @@ Nguồn ranh giới tham chiếu là tinhthanhpho.com, bản 2026.10.8 theo đơ
 
 ### Giao diện điện thoại
 
-Khi màn hình hẹp hơn 680 px, trang `/` thêm thanh điều hướng dưới gồm Bản đồ, Nơi có mưa, Lịch dự báo và Giới thiệu. Màn hình khởi động che bản đồ đến khi dự báo tải xong, và có thông báo khi mất kết nối với máy chủ. Mã nằm trong `demo/station_map/mobile/`. `demo/station_map.py` chèn `head.html` và `body.html` vào trang khi phục vụ, nên giao diện máy tính giữ nguyên.
+Khi màn hình hẹp hơn 680 px, trang `/` thêm thanh điều hướng dưới gồm Bản đồ, Nơi có mưa, Lịch dự báo, Thông báo và Giới thiệu. Màn hình khởi động che bản đồ đến khi dự báo tải xong, và có thông báo khi mất kết nối với máy chủ. Mã nằm trong `demo/station_map/mobile/`. `demo/station_map.py` chèn `head.html` và `body.html` vào trang khi phục vụ, nên giao diện máy tính giữ nguyên.
 
 Trang cũng là ứng dụng web cài được (PWA). Trên Android, mở tên miền bằng Chrome, chọn ⋮ → **Cài đặt ứng dụng** hoặc bấm **Cài** trong hộp gợi ý. Biểu tượng *Mưa Đà Nẵng* xuất hiện trên màn hình chính và mở toàn màn hình. Việc cài chỉ chạy qua HTTPS hoặc `localhost`. Service worker `/sw.js` chỉ lưu trang báo mất kết nối cùng biểu tượng của trang, không lưu dự báo, nên số liệu luôn lấy từ máy chủ. Máy chủ cần đang chạy thì ứng dụng mới có dữ liệu. Chạy `tests/test_station_map_mobile.py` để kiểm tra các đường dẫn và manifest.
 
+### Thông báo mưa về điện thoại
+
+Mục **Thông báo** trên điện thoại cho người dùng bật thông báo đẩy và chọn:
+
+- **Nơi bạn sống:** một xã, phường trong danh sách.
+- **Theo vị trí hiện tại:** điện thoại đổi GPS thành xã, phường ngay trên máy, dùng bản ranh giới rút gọn `/push/wards`. Máy chủ chỉ nhận mã xã, phường. Web không đọc được vị trí khi ứng dụng đóng, nên vị trí này là nơi mở ứng dụng gần nhất. Máy chủ chỉ dùng nó trong 24 giờ với dự báo ngày và 6 giờ với dự báo giờ.
+- **Báo khi nào:** mưa ngày mai (kỳ `d1`, 19h hôm nay đến 19h hôm sau, LightGBM B), mưa trong 6 giờ tới (`h1`–`h6`, LightGBM R), hoặc cả hai.
+- **Mức báo:** *Mưa to* (≥25 mm/ngày, ≥5 mm/giờ) hoặc *Cả mưa vừa* (≥10 mm/ngày, ≥1 mm/giờ). Các mốc này lấy theo chú giải bản đồ.
+
+Cứ 5 phút, máy chủ tính lại số theo xã, phường giống tệp công khai: lấy mức cao nhất trong các trạm thuộc ranh giới. Nếu đạt mức đã chọn thì máy chủ gửi thông báo. Mỗi kỳ ngày chỉ báo một lần. Dự báo giờ cho cùng một xã, phường báo cách nhau ít nhất 3 giờ. Không gửi tự động từ 22h đến 6h. Bấm vào thông báo sẽ mở bản đồ ở đúng kỳ dự báo.
+
+Admin gửi thông báo riêng ở trang **Theo dõi → Gửi thông báo tới người dùng**, cho tất cả người nhận hoặc cho một xã, phường. Trang này cũng hiện số điện thoại đang nhận và kết quả các lần gửi gần đây.
+
+**Bật trên máy chủ:**
+
+1. Cài thư viện: `.venv\Scripts\python.exe -m pip install -r demo/station_map/requirements-push.txt`.
+2. Khởi động lại `demo/station_map.py` với các tham số đang dùng. Lần chạy đầu sẽ tạo khóa `push_vapid.json` trong thư mục trạng thái (mặc định `data/operational/station_map_web/`).
+3. Giữ kín và sao lưu `push_vapid.json`, không đưa lên Git. Mất hoặc đổi khóa thì mọi điện thoại phải bật lại thông báo.
+4. Tùy chọn: `--push-contact mailto:...` để đặt địa chỉ liên hệ gửi kèm cho dịch vụ đẩy. Mặc định là `https://` cộng tên miền công khai.
+
+Không cần đổi cấu hình Cloudflare. Máy chủ gọi ra các dịch vụ đẩy của trình duyệt, gồm Google FCM, Mozilla, Apple và Microsoft. Đây là những máy chủ duy nhất được phép làm đích gửi. Danh sách người nhận nằm trong `push_subscriptions.sqlite` cùng thư mục, chỉ gồm địa chỉ đẩy do trình duyệt cấp, khóa mã hóa và mã xã, phường. Địa chỉ bị dịch vụ báo hết hạn sẽ tự bị xóa. Nếu chưa cài `pywebpush`, web vẫn chạy và mục Thông báo báo máy chủ chưa bật.
+
+Android dùng Chrome là được. iPhone (iOS 16.4 trở lên) phải thêm trang vào Màn hình chính rồi mở từ biểu tượng mới bật được thông báo. Kiểm tra bằng `tests/test_station_map_push.py`.
+
 ## Trang theo dõi
 
+- **Cập nhật ngay** thu mưa Vrain cho lịch sử gần đây và ghi đến giờ trọn vẹn đã có số. Thanh tiến độ hiển thị từng công đoạn và lỗi riêng. Nếu ngoài khung phát ngày, trang giữ lượt đã lưu. Nếu phải đợi mốc phát giờ, có thể đóng tab và để máy chủ cục bộ tiếp tục chạy.
+- **Tải tệp công khai** xuất dữ liệu theo xã/phường để dùng cho bản đã xuất bản. Tệp `pbl6-forecast.json` nằm trong `public_update/` của thư mục trạng thái. Tác vụ cục bộ chuẩn bị tệp, còn ChatGPT Sites nhận tệp qua lần xuất bản riêng.
 - **Tổng quan** ghi lượt đã lưu gần nhất, độ phủ, khoảng gián đoạn, các kỳ ngày tính bù và mốc theo lịch tiếp theo. Thẻ nguồn ghi giờ mưa Vrain đã xác nhận, mốc mưa và chu kỳ GFS cần cho lượt ngày. Trang đọc trạng thái cục bộ mỗi 30 giây khi mở.
 - **Lịch phát** có 24 mốc giờ và 7 mốc ngày. Chọn một mốc để xem giờ theo lịch, hạn lưu, giờ bắt đầu thật, nguyên nhân đã ghi và trạm thiếu. Mốc đo của trạm thiếu lấy từ bản thu Vrain đã lưu của lượt và qua quy tắc QC. Tỷ lệ đúng hạn tính trên các mốc có lịch và đã đến hạn.
 - **Thông báo admin** có trạng thái đã đọc và giờ khôi phục riêng. Nút **Xóa** và **Xóa thông báo đã đọc** dọn hộp thư cục bộ. Lịch phát và trạng thái tổng quan vẫn đọc từ nhật ký vận hành. Máy chủ web quét hạn mỗi phút khi đang chạy. Hai mốc giờ liên tiếp không có bản hợp lệ được gộp vào một thông báo. Lượt ngày vắng được ghi sau 19:10.
