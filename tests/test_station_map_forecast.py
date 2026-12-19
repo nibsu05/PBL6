@@ -34,6 +34,18 @@ def synthetic():
 
 
 class UnifiedMapTests(unittest.TestCase):
+    def test_m5_does_not_change_baseline_fields_or_invent_other_leads(self):
+        daily, hours, issued = synthetic()
+        hours["issues"][0]["by_station"]["A"]["forecasts"]["M5_Vrain"] = [9, None, 8, None, None, 7]
+        data = combine_forecasts(daily, hours, True)
+        windows = data["snapshots"][0]["windows"]
+        self.assertEqual([w["points"][0].get("m5_vrain_mm") for w in windows],
+                         [9, None, 8, None, None, 7, None, None, None])
+        self.assertEqual([w["points"][0]["predicted_mm"] for w in windows[:6]], list(range(1,7)))
+        self.assertNotIn("m5_vrain_mm", windows[0]["points"][1])
+        body, _ = export_period(data, "live", "h3", "common")
+        self.assertIn(b"m5_vrain_mm", body)
+
     def test_intersection_and_nine_periods_preserve_issue_and_units(self):
         daily, hours, issued = synthetic()
         data = combine_forecasts(daily, hours, True)

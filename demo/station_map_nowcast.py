@@ -3,6 +3,7 @@
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
+import math
 from pathlib import Path
 
 from demo.station_map_live import read_optional, timestamp
@@ -173,6 +174,35 @@ def read_hourly_forecast(folder, index):
         return None
 
 
+def attach_m5(folder, index, rows, now):
+    """Read the separate M5 issue only when it used the same timely input."""
+    path = folder.parents[1] / "m5_vrain" / (folder.name + ".json")
+    data = read_optional(path)
+    if not isinstance(data, dict):
+        return None
+    try:
+        recorded, origin = timestamp(data["recorded_utc"]), timestamp(index["issue_utc"])
+        if (data["name"] != "M5-Vrain" or data["leads"] != [1, 3, 6]
+                or index["issue_utc"] != data["issue_utc"]
+                or data["input_sha256"] != index["input_sha256"]
+                or data["forecast_sha256"] != index["forecast_sha256"]
+                or not timestamp(index["recorded_utc"]) <= recorded <= now
+                or recorded >= origin + ISSUE_DELAY
+                or not isinstance(data["by_station"], dict) or not data["by_station"]):
+            return None
+        extra = {}
+        for sid, values in data["by_station"].items():
+            if (sid not in rows or not isinstance(values, list) or len(values) != 3 or
+                    any(type(v) not in (int, float) or not math.isfinite(v) or v < 0 for v in values)):
+                return None
+            extra[sid] = [values[0], None, values[1], None, None, values[2]]
+        for sid, values in extra.items():
+            rows[sid]["forecasts"]["M5_Vrain"] = values
+        return data["recorded_utc"]
+    except (KeyError, ValueError, TypeError):
+        return None
+
+
 def live_hourly(state, authenticated, now=None):
     if not hourly_display(state):
         return {"stations": [], "issues": []}
@@ -192,7 +222,9 @@ def live_hourly(state, authenticated, now=None):
             continue
         for sid, station in roster.items():
             stations.setdefault(sid, station)
+        m5_time = attach_m5(folder, index, rows, now)
         issues.append(dict(issue_time=data["issue_time"], valid_until=data["valid_until"], by_station=rows,
+                           **({"m5_recorded_utc": m5_time} if m5_time else {}),
                            recorded_utc=index["recorded_utc"], mode="prospective"))
     return dict(stations=list(stations.values()), issues=issues)
 

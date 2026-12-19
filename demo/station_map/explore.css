@@ -158,6 +158,8 @@
   flex-basis: 0; min-width: 0; height: 22px; border: 0; background: #fff; cursor: ew-resize; padding: 0;
 }
 .time-slot[data-mode="observed"] { background: #bce2e7; }
+.time-slot[data-slot^="h"] { flex: 0 0 28px; min-width: 28px; font-size: 11px; font-weight: 700; color: #134252; }
+.time-slot[data-slot^="h"]:is([aria-pressed="true"], :disabled) { color: white; }
 .time-slot[data-mode="supplemental"] { background: #ffedc7; }
 .time-slot:hover:not(:disabled):not([aria-pressed="true"]) { background: #91c5ce; }
 .time-slot[aria-pressed="true"] { background: #116573; }

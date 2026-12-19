@@ -93,6 +93,9 @@ def combine_forecasts(daily, hourly, authenticated):
                     for source, field in HOURLY_FIELDS.items():
                         values = series.get(source) or []
                         point[field] = number(values[n - 1]) if len(values) == 6 else None
+                    m5 = series.get("M5_Vrain") or []
+                    if n in (1, 3, 6) and len(m5) == 6:
+                        point["m5_vrain_mm"] = number(m5[n - 1])
                     if authenticated:
                         truth = sample.get("observed") or []
                         point["observed_mm"] = number(truth[n - 1]) if len(truth) == 6 else None
@@ -118,6 +121,8 @@ def combine_forecasts(daily, hourly, authenticated):
                                 end_utc=end.isoformat(), mode=mode, points=points,
                                 recorded_utc=recorded,
                                 has_truth=any(point.get("observed_mm") is not None for point in points)))
+            if hours == 1 and n in (1, 3, 6) and h and h.get("m5_recorded_utc"):
+                windows[-1]["m5_recorded_utc"] = h["m5_recorded_utc"]
         modes = {w["mode"] for w in windows}
         live = "prospective" in modes
         mode = "prospective" if live else "supplemental" if "supplemental" in modes else "historical_replay"
@@ -147,13 +152,19 @@ def export_period(data, issue_id, lead, scope):
     if window["mode"] == "missing":
         raise ValueError("This forecast period is unavailable")
     fields = (*HOURLY_FIELDS.values(), "observed_mm") if period[2] == 1 else (*DAILY_FIELDS, "observed_mm")
+    include_m5 = any("m5_vrain_mm" in p for p in window["points"])
+    if include_m5:
+        fields = (*fields, "m5_vrain_mm")
     shared = set(data["shared_stations"])
     output = io.StringIO(newline="")
     writer = csv.writer(output)
     supplemental = window["mode"] == "supplemental"
     provenance = ("mode", "recorded_utc") if supplemental else ()
-    writer.writerow(("issue_utc", "start_utc", "end_utc", "period_hours", "station_id", *fields, *provenance))
     source = (window["mode"], window["recorded_utc"]) if supplemental else ()
+    if include_m5:
+        provenance += ("m5_recorded_utc",)
+        source += (window.get("m5_recorded_utc"),)
+    writer.writerow(("issue_utc", "start_utc", "end_utc", "period_hours", "station_id", *fields, *provenance))
     for point in window["points"]:
         if scope == "all" or point["station_id"] in shared:
             writer.writerow((case["issue_utc"], window["start_utc"], window["end_utc"], window["hours"],

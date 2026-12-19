@@ -31,7 +31,7 @@
     <div class="m-card">
       <h3>Đọc bản đồ</h3>
       <dl>
-        <dt>1h – 6h</dt><dd>Lượng mưa trong từng giờ sắp tới.</dd>
+        <dt>+1, +3, +6 giờ</dt><dd>Mỗi mốc là lượng mưa trong một giờ. Ví dụ, phát lúc 10h thì +3 là mưa từ 12h đến 13h.</dd>
         <dt>Ngày 1 – 3</dt><dd>Tổng mưa 24 giờ, tính từ 19h hôm trước đến 19h.</dd>
         <dt>Màu xã, phường</dt><dd>Mức cao nhất trong các trạm đo nằm trong ranh giới.</dd>
         <dt>Vùng xám</dt><dd>Chưa có số cho kỳ đang xem.</dd>
@@ -39,7 +39,8 @@
     </div>
     <div class="m-card">
       <h3>Nguồn và phương pháp</h3>
-      <p>Mô hình LightGBM học từ mưa đo tại trạm Vrain và dự báo khí tượng GFS của NOAA. Dự báo được tính lại theo lịch trên máy chủ của nhóm.</p>
+      <p>LightGBM R là mặc định của bản đồ giờ và dùng cho thông báo cả sáu giờ. Khi có dự báo M5-Vrain, chọn lớp thử nghiệm trong Công cụ để xem kết quả từ các trạm cùng cụm.</p>
+      <p>Dự báo ngày dùng LightGBM B với dữ liệu trạm và khí tượng GFS của NOAA. Mở Công cụ để xem GFS gốc khi có dữ liệu.</p>
       <p class="m-muted">Ranh giới tinhthanhpho.com (CC BY 4.0) · Bản đồ nền © OpenStreetMap.</p>
     </div>
     <p class="m-note">Kết quả của đồ án PBL6, Trường Đại học Bách khoa – Đại học Đà Nẵng. Phục vụ học tập và nghiên cứu, không thay bản tin của cơ quan khí tượng.</p>
@@ -77,7 +78,7 @@
         </label>
         <label class="m-check">
           <input id="m-hourly" type="checkbox" checked>
-          <span><strong>Mưa trong 6 giờ tới</strong><small>Gửi khi một giờ sắp tới đạt mức đã chọn, nhiều nhất 3 giờ một lần.</small></span>
+          <span><strong>Mưa trong 6 giờ tới</strong><small>LightGBM R xét cả sáu giờ, gửi nhiều nhất 3 giờ một lần khi đạt ngưỡng.</small></span>
         </label>
         <div class="m-segment" role="radiogroup" aria-label="Mức mưa cần báo">
           <label><input type="radio" name="m-level" value="strong" checked><span>Mưa to<small>≥25 mm/ngày · ≥5 mm/giờ</small></span></label>

@@ -87,6 +87,16 @@ def build_snapshot(hourly_state, now, boundary_path=WARD_BOUNDARIES):
                             issue_utc=issue.get("issue_utc"), recorded_utc=forecast.get("recorded_utc"),
                             mode=forecast.get("mode", "missing"), model="LightGBM R" if hours == 1 else "LightGBM B",
                             scope=len(roster), stations_with_forecast=coverage, covered_areas=covered, rows=rows))
+        # Keep the original rows for the six-lead notification contract. Public
+        # model choices also contain ward aggregates only, never station records.
+        if hours == 24 or (key in ("h1", "h3", "h6") and forecast.get("lead") == key):
+            field = "gfs_mm" if hours == 24 else "m5_vrain_mm"
+            alternative, count, areas = aggregate(members, forecast.get("points", ()), field)
+            if count:
+                periods[-1]["alternative"] = dict(model="GFS" if hours == 24 else "M5-Vrain",
+                                                    rows=alternative, stations_with_forecast=count,
+                                                    recorded_utc=forecast.get("m5_recorded_utc" if hours == 1 else "recorded_utc"),
+                                                    covered_areas=areas)
     observed_days = []
     for day in rain_history(hourly_state, now)["days"]:
         rows, coverage, covered = aggregate(members, day["points"], "observed_mm")

@@ -2,7 +2,7 @@
 
 window.PBL6PublishedForecast = (() => {
   async function read(path) {
-    const response = await fetch(path.replace(/^\//, ""), {cache: "no-store"});
+    const response = await fetch(path, {cache: "no-store"});
     if (!response.ok) throw new Error("Cannot read the published forecast asset: " + path);
     return response.json();
   }
@@ -19,9 +19,12 @@ window.PBL6PublishedForecast = (() => {
       throw new Error("Unexpected published forecast format");
     }
     const issues = new Map();
-    const slots = snapshot.periods.map((period) => {
+    const slots = snapshot.periods.filter(({key}) => !["h2", "h4", "h5"].includes(key)).map((period) => {
       const {key, hours, mode} = period;
       const window = {...wardWindow(period), lead: key, horizon: Number(key.slice(1))};
+      if (period.alternative?.model === (hours === 1 ? "M5-Vrain" : "GFS")) {
+        window.comparison = wardWindow(period.alternative);
+      }
       const available = mode === "prospective" || mode === "supplemental";
       let issue = null;
       if (available) {
@@ -34,7 +37,7 @@ window.PBL6PublishedForecast = (() => {
       }
       return {key, hours, available, window, issue};
     });
-    if (!issues.size) throw new Error("No valid periods in the published forecast");
+    if (!issues.size && !snapshot.observed_days?.length) throw new Error("No public rainfall data");
     return {
       viewer: "guest",
       stations: [],
