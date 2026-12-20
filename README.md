@@ -1,4 +1,4 @@
-# PBL6 · Dự báo lượng mưa cực ngắn và ngắn hạn tại khu vực Đà Nẵng
+# Dự báo lượng mưa cực ngắn và ngắn hạn tại khu vực Đà Nẵng
 
 PBL6: Dự án chuyên ngành KHDL & TTNT
 Trường Đại học Bách khoa – Đại học Đà Nẵng.
@@ -9,7 +9,7 @@ Nhóm dự báo **lượng mưa tại từng trạm đo mưa Vrain** ở Đà N�
 
 ---
 
-## Dự án làm được gì?
+## Kết quả của dự án
 
 | | Cực ngắn | Ngắn hạn |
 |---|---|---|
