@@ -10,7 +10,7 @@ Dataset (Google Drive): **[Link](https://drive.google.com/drive/folders/1pWcy6DE
 
 ---
 
-## Kết quả của dự án
+## Đầu ra của dự án
 
 | | Cực ngắn | Ngắn hạn |
 |---|---|---|
