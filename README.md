@@ -116,9 +116,9 @@ Các lượt dự báo → lưu trên máy → máy chủ Python → bản đồ
 Mưa đo sau đó   → đối chiếu theo trạm và thời gian → trang quản trị
 ```
 
-**Mở máy chủ web chỉ bật giao diện và API.** Tác vụ thu dữ liệu và dự báo chạy riêng. Máy cần bật, có mạng, không ngủ và đang đăng nhập Windows. Nếu chỉ có gói phát lại, hãy [mở trận mưa ngày 07/10/2026](http://127.0.0.1:8766/?issue=heavy_observed&lead=h1) sau khi khởi động máy chủ. Trang hiện tại có thể trống khi chưa có lượt mới.
+**Mở máy chủ web chỉ bật giao diện và API.** Tác vụ thu dữ liệu và dự báo chạy riêng. Nếu chỉ có gói phát lại, hãy [mở trận mưa ngày 07/10/2026](http://127.0.0.1:8766/?issue=heavy_observed&lead=h1) sau khi khởi động máy chủ. Trang hiện tại có thể trống khi chưa có lượt mới.
 
-Nhóm chia sẻ gói cài đặt qua kênh riêng vì có tọa độ trạm và trọng số mô hình. [Hướng dẫn cho người chuẩn bị gói](demo/station_map/README.md#dong-goi) giải thích cách tạo lại từ máy vận hành. Mỗi người tự thiết lập phiên Vrain và tài khoản quản trị trên máy của mình. Chạy nội bộ không cần tên miền hay Cloudflare.
+[Hướng dẫn cho người chuẩn bị gói](demo/station_map/README.md#dong-goi) giải thích cách tạo lại từ máy vận hành. Mỗi người tự thiết lập phiên Vrain và tài khoản quản trị trên máy của mình.
 
 ## Cấu trúc thư mục
 
