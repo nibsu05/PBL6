@@ -53,6 +53,6 @@ Bootstrap ghép cặp theo khối4issue liên tiếp, giữ mọi trạm/hạn �
 
 ## Chạy và bàn giao
 
-`prepare_gfs_station_pilot.py` → `collect_gfs_station_pilot.py` → `build_gfs_station_pilot.py` → `validate_gfs_station_pilot.py` → `run_gfs_station_pilot.py` → `run_gfs_station_gru.py` nếugateđạt. Cài thêm `requirements-nwp.txt` trongvenv. HTTP chạy song song, giải mãecCodesWindows dùngLock.
+`prepare_gfs_station_pilot.py` → `collect_gfs_station_pilot.py` → `build_gfs_station_pilot.py` → `validate_gfs_station_pilot.py` → `run_gfs_station_pilot.py` → `run_gfs_station_gru.py` nếugateđạt. Cài thêm `eccodes` (mục tùy chọn trong `requirements.txt`) trongvenv. HTTP chạy song song, giải mãecCodesWindows dùngLock.
 
 Protocol trướcfit, audit, verification, metrics và báo cáo tổng hợp: `reports/gfs_station_pilot_2026_11_10/`. Private ở `data/operational/gfs_station_pilot_2026_11_10/` và `data/processed/gfs_station_pilot/`. Mở rộng hằng ngày saupilot và kiểm tra độ phủ/độtrễ. BộERA5v1 đã gửi trước giữ phạmvi riêng; không sửađổi âmthầm. GitHub chỉ chứa mã/tài liệu/aggregates, không raw/tọađộ/credential/model/per-timepredictions.

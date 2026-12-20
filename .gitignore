@@ -90,3 +90,7 @@ Paper/
 reports/followup_danang/jaxa_live_watch_status.json
 
 /_site/
+
+# Hướng dẫn cho trợ lý AI: giữ trên máy từng thành viên, không đưa lên GitHub
+AGENTS.md
+CLAUDE.md
