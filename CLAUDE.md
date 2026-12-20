@@ -1,6 +1,6 @@
 # PBL6 — bối cảnh hiện hành cho agent
 
-Cập nhật 25/11/2026. Đọc file này trước, rồi `KE_HOACH_DU_AN.md` và `project_plan_v2.md`. Người dùng bắt đầu từ `README.md`.
+Cập nhật 25/11/2026. Đọc file này trước, rồi `archive/KE_HOACH_DU_AN.md` và `archive/project_plan_v2.md` (kế hoạch cũ, đã chuyển vào lưu trữ ngày 20/12/2026). Người dùng bắt đầu từ `README.md`.
 
 ## Cảnh báo mưa giờ, bản đồ tập trung và kiểm chứng theo lịch
 
