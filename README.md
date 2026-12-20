@@ -1,10 +1,11 @@
-# PBL6 · Dự báo lượng mưa tại trạm cho Đà Nẵng
+# PBL6 · Dự báo lượng mưa cực ngắn và ngắn hạn tại khu vực Đà Nẵng
 
-Đồ án PBL6 Trường Đại học Bách khoa – Đại học Đà Nẵng.
+PBL6: Dự án chuyên ngành KHDL & TTNT
+Trường Đại học Bách khoa – Đại học Đà Nẵng.
 
 Nhóm dự báo **lượng mưa tại từng trạm đo mưa Vrain** ở Đà Nẵng, theo hai khoảng thời gian, và đưa kết quả lên một website chạy tự động cho người dân.
 
-**[Mở website demo](https://www.dut2315-dubaoluongmua.click/)** · **[Tải dataset (Google Drive)](https://drive.google.com/drive/folders/1pWcy6DE9eXK2ieXySHlvoLALMXC47O68?usp=sharing)**
+**[Website demo dùng ngay](https://www.dut2315-dubaoluongmua.click/)** · **[Tải dataset (Google Drive)](https://drive.google.com/drive/folders/1pWcy6DE9eXK2ieXySHlvoLALMXC47O68?usp=sharing)**
 
 ---
 
