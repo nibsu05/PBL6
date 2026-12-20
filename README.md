@@ -1,6 +1,6 @@
 # PBL6 · Dự báo lượng mưa tại trạm cho Đà Nẵng
 
-Đồ án PBL6 của nhóm 23.Nh15A, lớp 23T_KHDL1, Khoa Công nghệ Thông tin, Trường Đại học Bách khoa – Đại học Đà Nẵng. Giảng viên hướng dẫn: TS. Ninh Khánh Duy.
+Đồ án PBL6 Trường Đại học Bách khoa – Đại học Đà Nẵng.
 
 Nhóm dự báo **lượng mưa tại từng trạm đo mưa Vrain** ở Đà Nẵng, theo hai khoảng thời gian, và đưa kết quả lên một website chạy tự động cho người dân.
 
