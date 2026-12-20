@@ -20,7 +20,7 @@ Dataset (Google Drive): **[Link](https://drive.google.com/drive/folders/1pWcy6DE
 | **Mô hình** | Bi-LSTM theo cụm trạm + attention (M5); LightGBM R chạy trên web | LightGBM hiệu chỉnh GFS (phương án B) |
 | **So với** | Giữ nguyên mưa vừa đo, Bi-GRU, Bi-LSTM chung | GFS gốc, MOS (hồi quy thống kê), GRU |
 
-**Website** hiển thị bản đồ mưa theo xã/phường, lịch dự báo theo giờ và theo ngày, chi tiết tại từng trạm. Website cài được lên điện thoại như một ứng dụng và gửi thông báo khi sắp có mưa. Trang quản trị cho thành viên theo dõi nguồn dữ liệu, đối chiếu dự báo với thực đo và gửi cảnh báo theo xã/phường.
+**Website** hiển thị bản đồ mưa theo xã/phường, lịch dự báo theo giờ và theo ngày, chi tiết tại từng trạm. Ngoài ra có thể cài được lên điện thoại như một ứng dụng và gửi thông báo khi sắp có mưa hoặc mưa lớn tại địa điểm cụ thể mong muốn. Trang quản trị cho thành viên theo dõi nguồn dữ liệu, đối chiếu dự báo với thực đo và gửi cảnh báo theo xã/phường.
 
 ## Kết quả chính
 
