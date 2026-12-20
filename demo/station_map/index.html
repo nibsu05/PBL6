@@ -42,6 +42,7 @@
         <button id="rain-toggle" class="map-tool rain-toggle" type="button" aria-controls="rain-panel" aria-expanded="false" hidden>
           <span id="rain-toggle-label">Nơi có mưa</span> <span id="rain-count" aria-hidden="true"></span>
         </button>
+        <button id="m5-shortcut" class="map-tool model-shortcut" type="button" aria-controls="timeline-panel">Bi-LSTM M5</button>
       </div>
 
       <div id="map-extent" class="map-extent" role="group" aria-label="Phạm vi bản đồ" hidden>
@@ -153,19 +154,26 @@
       <button id="timeline-toggle" class="timeline-toggle" type="button" aria-controls="timeline-panel"
               aria-expanded="false" aria-label="Mở lịch dự báo" title="Mở lịch dự báo">
         <span class="timeline-icon" aria-hidden="true"></span>
+        <span>Lịch dự báo</span>
       </button>
       <section id="timeline-panel" class="map-panel map-timeline" aria-label="Thanh thời gian" hidden>
         <div class="timeline-head">
-          <span id="timeline-update" aria-live="polite"></span>
+          <h2>Lịch dự báo</h2>
+          <span id="timeline-update"></span>
           <button id="close-timeline" class="panel-close" type="button" aria-label="Đóng lịch dự báo">×</button>
         </div>
-        <div class="timeline-controls">
-          <button id="timeline-back" class="timeline-arrow" type="button" aria-label="Xem 7 ngày trước" title="Xem 7 ngày trước">‹</button>
-          <div id="timeline-track" class="timeline-track">
-            <div id="period-steps" class="timeline-steps" role="group" aria-label="Trượt để chọn thời gian"></div>
-            <span id="timeline-readout" class="timeline-readout" aria-hidden="true" hidden></span>
-          </div>
-          <button id="timeline-forward" class="timeline-arrow" type="button" aria-label="Về dự báo" title="Về dự báo" hidden>›</button>
+        <div class="timeline-groups" role="group" aria-label="Chọn khoảng thời gian">
+          <button type="button" data-timeline="hour" aria-pressed="true">Theo giờ</button>
+          <button type="button" data-timeline="day" aria-pressed="false">Theo ngày</button>
+          <button type="button" data-timeline="readings" aria-pressed="false" hidden>Mưa giờ đã qua</button>
+          <button type="button" data-timeline="history" aria-pressed="false">7 ngày qua</button>
+        </div>
+        <div id="period-steps" class="timeline-steps" role="group" aria-label="Chọn hoặc kéo qua các kỳ dự báo"></div>
+        <div id="timeline-models" class="timeline-models" role="group" aria-label="Mô hình dự báo">
+          <button type="button" data-quick-model="lightgbm">LightGBM R</button>
+          <button type="button" data-quick-model="m5">Bi-LSTM M5</button>
+          <button type="button" data-quick-model="gfs" hidden>GFS</button>
+          <span id="timeline-model-note" role="status"></span>
         </div>
         <p id="timeline-error" class="source-caption" role="status" hidden>Chưa đọc được mưa Vrain.</p>
       </section>

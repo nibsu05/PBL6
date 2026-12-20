@@ -226,6 +226,34 @@ def live_hourly(state, authenticated, now=None):
         issues.append(dict(issue_time=data["issue_time"], valid_until=data["valid_until"], by_station=rows,
                            **({"m5_recorded_utc": m5_time} if m5_time else {}),
                            recorded_utc=index["recorded_utc"], mode="prospective"))
+    issued = {case["issue_time"] for case in issues}
+    current = now.replace(minute=0, second=0, microsecond=0)
+    for delta in range(6):
+        origin = current - delta * HOUR
+        if origin.isoformat() in issued:
+            continue
+        candidate = read_optional(state / "supplemental" / origin.strftime("%Y%m%dT%H%M%SZ.json"))
+        if not candidate:
+            continue
+        try:
+            recorded = timestamp(candidate["recorded_utc"])
+            if (candidate["schema_version"] != 1 or timestamp(candidate["issue_time"]) != origin
+                    or timestamp(candidate["valid_until"]) != origin + 6 * HOUR
+                    or not origin < recorded <= now):
+                continue
+            leads = [h for h in range(1, 7) if recorded < origin + (h - 1) * HOUR]
+            roster = {s["id"]: s for s in candidate["stations"]}
+            if not leads or leads != candidate["leads"] or not (0 < len(candidate["by_station"]) <= len(roster)):
+                continue
+            if not set(candidate["by_station"]) <= roster.keys():
+                continue
+        except (TypeError, ValueError, KeyError):
+            continue
+        for sid, station in roster.items():
+            stations.setdefault(sid, station)
+        issues.append(dict(issue_time=candidate["issue_time"], valid_until=candidate["valid_until"],
+                           by_station=candidate["by_station"], available_leads=leads,
+                           recorded_utc=candidate["recorded_utc"], mode="supplemental"))
     return dict(stations=list(stations.values()), issues=issues)
 
 

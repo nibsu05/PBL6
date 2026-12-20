@@ -181,6 +181,21 @@ class ServiceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.push.broadcast("x" * 61, "body", None, "admin", False)
 
+    def test_manual_rain_previews_and_deduplicates_devices_in_selected_wards(self):
+        self.subscribe(subscription=subscription("stale"), home=None, here="A", here_updated=True)
+        self.now = NOON + timedelta(hours=7)
+        self.subscribe(here="B", here_updated=True)
+        self.subscribe(subscription=subscription("second"), home="B")
+        self.assertEqual(self.push.rain_alert("heavy", ["A", "B"], "admin", preview=True)["recipients"], 2)
+        self.assertFalse(self.outbox)
+        self.assertFalse(self.push.admin()["broadcasts"])
+        sent = self.push.rain_alert("heavy", ["A", "B"], "admin", background=False)
+        self.assertEqual(sent["recipients"], 2)
+        self.assertEqual(len(self.outbox), 2)
+        self.assertEqual({message[1]["url"] for message in self.outbox}, {"/?area=A", "/?area=B"})
+        self.assertTrue(all(message[1]["title"].startswith("Mưa lớn") for message in self.outbox))
+        self.assertEqual(self.push.admin()["broadcasts"][0]["recipients"], 2)
+
     def test_test_message_is_rate_limited(self):
         self.subscribe()
         self.assertTrue(self.push.test({"endpoint": subscription()["endpoint"]}))
@@ -210,9 +225,11 @@ class HttpTests(unittest.TestCase):
         Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.shutdown)
 
-    def request(self, method, path, body=None, origin=f"https://{HOST}"):
+    def request(self, method, path, body=None, origin=f"https://{HOST}", cookie=None):
         connection = HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
         headers = {"Host": HOST, "Sec-Fetch-Site": "same-origin"}
+        if cookie:
+            headers["Cookie"] = cookie
         payload = None
         if body is not None:
             payload = json.dumps(body).encode()
@@ -222,6 +239,17 @@ class HttpTests(unittest.TestCase):
         data = json.loads(response.read() or b"{}")
         connection.close()
         return response.status, data
+
+    def test_admin_preview_uses_ward_and_level_without_sending(self):
+        cookie = self.server.accounts.register("qa-admin", "Pbl6-Local-Test-2026!").split(";", 1)[0]
+        self.server.push.subscribe({"subscription": subscription(), "home": "A"})
+        status, result = self.request("POST", "/api/admin/push/broadcast",
+                                      {"level": "rain", "wards": ["A"], "preview": True}, cookie=cookie)
+        self.assertEqual((status, result["recipients"]), (200, 1))
+        self.assertFalse(self.sent)
+        status, _ = self.request("POST", "/api/admin/push/broadcast",
+                                 {"title": "sample", "body": "sample", "ward": "A"}, cookie=cookie)
+        self.assertEqual(status, 400)
 
     def test_guests_can_subscribe_on_the_public_site(self):
         self.assertTrue({"/push/config", "/push/wards"} <= WARD_GUEST_ROUTES)

@@ -27,13 +27,20 @@
   <main class="shell dashboard">
     <div class="intro">
       <div>
-        <h1>Theo dõi dự báo</h1>
+        <h1>Quản trị dự báo</h1>
         <p id="status-refresh" aria-live="polite">Đang đọc trạng thái.</p>
       </div>
-      <a class="action" href="#admin-inbox">Thông báo <span id="overview-unread" class="admin-count" hidden></span></a>
     </div>
-    <p id="dashboard-error" class="notice" role="alert" hidden></p>
-    <p id="status-error" class="notice" role="alert" hidden></p>
+    <div class="dashboard-layout">
+    <nav class="dashboard-tabs" role="tablist" aria-label="Trang quản trị" aria-orientation="vertical">
+      <button type="button" role="tab" id="tab-cap-nhat" aria-controls="cap-nhat" aria-selected="true">Cập nhật dữ liệu</button>
+      <button type="button" role="tab" id="tab-lich-phat" aria-controls="lich-phat" aria-selected="false" tabindex="-1">Lịch phát</button>
+      <button type="button" role="tab" id="tab-kiem-chung" aria-controls="kiem-chung" aria-selected="false" tabindex="-1">Kiểm chứng</button>
+      <button type="button" role="tab" id="tab-canh-bao" aria-controls="canh-bao" aria-selected="false" tabindex="-1">Cảnh báo mưa</button>
+      <button type="button" role="tab" id="tab-su-co" aria-controls="su-co" aria-selected="false" tabindex="-1">Sự cố <span id="overview-unread" class="admin-count" hidden></span></button>
+    </nav>
+
+    <div id="lich-phat" role="tabpanel" aria-labelledby="tab-lich-phat" hidden>
     <div id="operation-cards" class="source-grid" aria-label="Tình trạng vận hành"></div>
 
     <section class="dashboard-section" aria-labelledby="ledgers-title">
@@ -63,7 +70,9 @@
         <div id="run-detail-facts"></div>
       </div>
     </section>
+    </div>
 
+    <div id="su-co" role="tabpanel" aria-labelledby="tab-su-co" hidden>
     <section id="admin-inbox" class="dashboard-section" aria-labelledby="admin-alerts-title">
       <div class="section-top">
         <div>
@@ -78,30 +87,38 @@
       <p id="alerts-feedback" class="subtle" role="status"></p>
       <div id="alert-items" class="admin-alerts"></div>
     </section>
+    </div>
+    <div id="canh-bao" role="tabpanel" aria-labelledby="tab-canh-bao" hidden>
     <section id="push-admin" class="dashboard-section" aria-labelledby="push-title">
       <div class="section-top">
         <div>
-          <h2 id="push-title">Gửi thông báo tới người dùng</h2>
-          <p>Gửi tới điện thoại đã bật thông báo trên trang công khai. Cảnh báo mưa theo xã, phường được gửi tự động.</p>
+          <h2 id="push-title">Cảnh báo mưa thủ công</h2>
+          <p>Gửi đến thiết bị đã bật thông báo và chọn khu vực này làm nơi ở hoặc báo vị trí tại đây trong 6 giờ qua.</p>
         </div>
       </div>
       <div class="card dashboard-card push-card">
         <p id="push-summary" class="subtle" role="status">Đang đọc danh sách người nhận…</p>
         <form id="push-form" class="push-form" hidden>
-          <label for="push-title-input">Tiêu đề <small>tối đa 60 ký tự</small></label>
-          <input id="push-title-input" maxlength="60" required autocomplete="off" placeholder="Ví dụ: Bảo trì máy chủ tối nay">
-          <label for="push-body-input">Nội dung <small>tối đa 180 ký tự</small></label>
-          <textarea id="push-body-input" maxlength="180" rows="3" required></textarea>
-          <label for="push-ward">Gửi tới</label>
-          <select id="push-ward"><option value="">Tất cả người nhận</option></select>
+          <fieldset class="push-levels">
+            <legend>Mức cảnh báo</legend>
+            <label><input name="push-level" type="radio" value="rain" checked> Có mưa</label>
+            <label><input name="push-level" type="radio" value="heavy"> Mưa lớn</label>
+          </fieldset>
+          <label for="push-ward-search">Xã, phường nhận cảnh báo</label>
+          <input id="push-ward-search" type="search" autocomplete="off" placeholder="Tìm xã, phường">
+          <div id="push-ward-list" class="push-ward-list" role="group" aria-label="Chọn khu vực nhận cảnh báo"></div>
+          <p id="push-selection" class="subtle" aria-live="polite">Chưa chọn khu vực.</p>
           <div class="push-actions">
-            <button id="push-send" class="action action-primary" type="submit">Gửi thông báo</button>
+            <button id="push-send" class="action action-primary" type="submit" disabled>Xem trước và gửi</button>
             <span id="push-feedback" class="subtle" role="status"></span>
           </div>
         </form>
         <div id="push-history" class="push-history"></div>
       </div>
     </section>
+    </div>
+    <div id="cap-nhat" role="tabpanel" aria-labelledby="tab-cap-nhat">
+    <p id="status-error" class="notice" role="alert" hidden></p>
     <section class="dashboard-section" aria-labelledby="data-update-title">
       <div class="section-top">
         <div>
@@ -120,7 +137,6 @@
           <li data-update-step="hourly"><strong>Dự báo 1–6 giờ</strong><span>Chưa chạy</span><small></small></li>
         </ol>
         <a id="data-update-download" class="action" href="/api/admin/public-snapshot" hidden>Tải tệp công khai</a>
-        <p class="subtle">Nếu phải chờ mốc phát, bạn có thể đóng tab và giữ máy chủ cục bộ chạy. Tệp tải về sẵn sàng để xuất bản riêng trên Sites.</p>
       </div>
     </section>
     <section class="dashboard-section" aria-labelledby="source-title">
@@ -145,7 +161,10 @@
       </div>
       <div id="source-cards" class="source-grid"></div>
     </section>
+    </div>
 
+    <div id="kiem-chung" role="tabpanel" aria-labelledby="tab-kiem-chung" hidden>
+    <p id="dashboard-error" class="notice" role="alert" hidden></p>
     <section class="dashboard-section" aria-labelledby="quality-title">
     <div class="section-top"><h2 id="quality-title">Chất lượng dự báo</h2></div>
     <section class="dashboard-section" aria-labelledby="prospective-title">
@@ -229,6 +248,8 @@
       </div>
     </section>
     </section>
+    </div>
+    </div>
   </main>
 </body>
 </html>

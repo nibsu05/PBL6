@@ -181,7 +181,8 @@ class MapHandler(BaseHTTPRequestHandler):
                 self.reply_json(self.server.push.admin())
             elif path == '/pbl6-forecast.json' and self.ward_site():
                 bundle = self.server.data_update.state / 'public_update' / 'pbl6-forecast.json'
-                self.respond(200, bundle.read_bytes(), 'application/json; charset=utf-8')
+                live = getattr(self.server, 'public_forecast', None)
+                self.respond(200, live.read() if live else bundle.read_bytes(), 'application/json; charset=utf-8')
             elif path == '/api/short-range':
                 self.reply_json(forecast_payload(available_forecasts(), bool(user)))
             elif path == '/api/forecast':
@@ -284,11 +285,15 @@ class MapHandler(BaseHTTPRequestHandler):
         if not push.enabled:
             self.reply_json({'error': 'push_unavailable'}, 503)
             return
-        if not body.keys() <= {'title', 'body', 'ward'}:
+        if not {'level', 'wards'} <= body.keys() or not body.keys() <= {'level', 'wards', 'preview'}:
+            self.reply_json({'error': 'invalid_request'}, 400)
+            return
+        preview = body.get("preview", False)
+        if type(preview) is not bool:
             self.reply_json({'error': 'invalid_request'}, 400)
             return
         try:
-            self.reply_json(push.broadcast(body.get('title'), body.get('body'), body.get('ward'), user), 202)
+            self.reply_json(push.rain_alert(body['level'], body['wards'], user, preview=preview), 200 if preview else 202)
         except ValueError as error:
             self.reply_json({'error': str(error)}, 400)
         except (OSError, sqlite3.Error):
@@ -428,6 +433,9 @@ def main():
         server.accounts = Accounts(state / 'accounts.sqlite')
         server.monitor = SourceMonitor(state)
         server.data_update = MapUpdate(state)
+        if ward_hosts:
+            from demo.station_map_public_snapshot import PublicForecast
+            server.public_forecast = PublicForecast(state)
         contact = args.push_contact or (f'https://{sorted(ward_hosts)[0]}' if ward_hosts
                                         else 'https://github.com/nibsu05/PBL6')
         server.push = PushService(state, WARD_BOUNDARIES, state / 'hourly', contact)

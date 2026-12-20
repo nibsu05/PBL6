@@ -1,25 +1,24 @@
 "use strict";
 
-// Announcements to phones that enabled alerts on the public site, and a count of who will receive them.
 (() => {
   const {api} = window.PBL6Portal;
   const get = (id) => document.getElementById(id);
   const form = get("push-form");
   if (!form) return;
-  const summary = get("push-summary");
-  const feedback = get("push-feedback");
-  const history = get("push-history");
-  const ward = get("push-ward");
+
+  const selected = new Set();
+  const names = new Map();
   const clock = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false,
   });
   const errors = {
-    invalid_length: "Tiêu đề cần 1–60 ký tự và nội dung 1–180 ký tự.",
-    unknown_ward: "Xã, phường không có trong danh sách.",
+    unknown_level: "Hãy chọn mức Có mưa hoặc Mưa lớn.",
+    unknown_ward: "Hãy chọn xã hoặc phường trong danh sách.",
+    no_recipients: "Chưa có thiết bị bật thông báo trong khu vực đã chọn.",
     push_unavailable: "Máy chủ chưa bật thông báo đẩy.",
   };
   let sending = false;
-  let wardsFilled = false;
+  let wards = [];
 
   function add(parent, tag, text, className) {
     const node = document.createElement(tag);
@@ -29,30 +28,70 @@
     return node;
   }
 
+  function searchable(value) {
+    return value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d");
+  }
+
+  function renderSelection() {
+    const labels = [...selected].map((code) => names.get(code));
+    get("push-selection").textContent = labels.length ? labels.join(", ") : "Chưa chọn khu vực.";
+    get("push-send").disabled = sending || !labels.length;
+  }
+
+  function renderWards() {
+    const list = get("push-ward-list");
+    const query = searchable(get("push-ward-search").value.trim());
+    const focusCode = document.activeElement?.dataset.ward;
+    const scroll = list.scrollTop;
+    list.replaceChildren();
+    const matches = wards.filter(({name}) => searchable(name).includes(query));
+    for (const {code, name, recipients} of matches) {
+      const label = add(list, "label", undefined, "push-ward-option");
+      const input = add(label, "input");
+      input.type = "checkbox";
+      input.dataset.ward = code;
+      input.checked = selected.has(code);
+      input.disabled = sending;
+      input.addEventListener("change", () => {
+        if (input.checked) selected.add(code);
+        else selected.delete(code);
+        renderSelection();
+      });
+      add(label, "span", name);
+      add(label, "small", recipients ? recipients + " thiết bị" : "Chưa có thiết bị");
+      if (code === focusCode) input.focus({preventScroll: true});
+    }
+    if (!matches.length) add(list, "p", "Không tìm thấy xã hoặc phường.", "subtle");
+    list.scrollTop = scroll;
+    renderSelection();
+  }
+
   function render(data) {
-    if (!data.enabled) {
-      summary.textContent = data.reason || "Thông báo đẩy đang tắt trên máy chủ.";
-      form.hidden = true;
-      return;
+    get("push-summary").textContent = data.enabled ? `${data.subscribers} thiết bị đã bật thông báo` :
+      data.reason || "Thông báo đẩy đang tắt trên máy chủ.";
+    form.hidden = !data.enabled;
+    if (!data.enabled) return;
+    const sorted = [...data.wards].sort((a, b) => Number(Boolean(b.recipients)) - Number(Boolean(a.recipients))
+      || a.name.localeCompare(b.name, "vi"));
+    if (JSON.stringify(sorted) !== JSON.stringify(wards)) {
+      wards = sorted;
+      names.clear();
+      for (const {code, name} of wards) names.set(code, name);
+      for (const code of selected) if (!names.has(code)) selected.delete(code);
+      renderWards();
     }
-    form.hidden = false;
-    summary.textContent = `${data.subscribers} điện thoại đang nhận · ${data.daily} nhận mưa ngày mai · `
-      + `${data.hourly} nhận mưa 6 giờ tới · ${data.with_location} dùng vị trí hiện tại.`;
-    if (!wardsFilled) {
-      ward.append(...data.wards.map(({code, name}) => new Option(name, code)));
-      wardsFilled = true;
-    }
+    const history = get("push-history");
     history.replaceChildren();
-    if (data.broadcasts.length) add(history, "h3", "Đã gửi gần đây");
+    if (data.broadcasts.length) add(history, "h3", "Lịch sử gửi");
     for (const item of data.broadcasts) {
       const card = add(history, "article");
       add(card, "strong", item.title);
-      add(card, "p", item.body);
-      const target = item.ward_name ? "Gửi tới " + item.ward_name : "Gửi tới tất cả";
+      const target = item.ward_name ?? "Tất cả khu vực";
       const result = item.finished_utc
-        ? `${item.delivered}/${item.recipients} đã nhận${item.failed ? ", " + item.failed + " lỗi" : ""}`
-        : `đang gửi tới ${item.recipients} điện thoại`;
-      add(card, "p", `${clock.format(new Date(item.created_utc))} · ${target} · ${result}`, "subtle");
+        ? `${item.delivered}/${item.recipients} lượt được dịch vụ đẩy chấp nhận`
+        : `Đang gửi tới ${item.recipients} thiết bị`;
+      add(card, "p", target);
+      add(card, "p", `${clock.format(new Date(item.created_utc))} · ${result}`, "subtle");
     }
   }
 
@@ -61,39 +100,59 @@
       render(await api("/api/admin/push"));
     } catch (error) {
       if (error.status === 401) window.location.replace("/login");
-      else summary.textContent = "Chưa đọc được danh sách người nhận. Trang sẽ thử lại.";
+      else get("push-summary").textContent = "Chưa đọc được số thiết bị nhận cảnh báo.";
     }
   }
 
+  async function request(body) {
+    const response = await fetch("/api/admin/push/broadcast", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(body),
+    });
+    if (response.status === 401) {
+      window.location.replace("/login");
+      throw new Error("Phiên đăng nhập đã hết hạn.");
+    }
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(errors[data.error] ?? "Chưa xử lý được cảnh báo. Hãy thử lại.");
+    return data;
+  }
+
+  get("push-ward-search").addEventListener("input", renderWards);
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (sending) return;
-    const title = get("push-title-input").value.trim();
-    const body = get("push-body-input").value.trim();
-    const target = ward.value || null;
-    const audience = target ? ward.selectedOptions[0].textContent : "tất cả người nhận";
-    if (!window.confirm(`Gửi “${title}” tới ${audience}?`)) return;
+    if (sending || !selected.size) return;
+    const level = new FormData(form).get("push-level");
+    const chosen = [...selected];
+    const feedback = get("push-feedback");
     sending = true;
-    get("push-send").disabled = true;
-    feedback.textContent = "Đang gửi…";
+    renderWards();
+    feedback.textContent = "Đang đếm thiết bị đủ điều kiện…";
     try {
-      const result = await fetch("/api/admin/push/broadcast", {
-        method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({title, body, ward: target}),
-      });
-      const data = await result.json().catch(() => ({}));
-      if (result.status === 401) return window.location.replace("/login");
-      if (!result.ok) throw new Error(errors[data.error] || "Chưa gửi được thông báo. Hãy thử lại.");
-      feedback.textContent = `Đang gửi tới ${data.recipients} điện thoại.`;
-      form.reset();
-      window.setTimeout(refresh, 1500);
+      const {recipients} = await request({level, wards: chosen, preview: true});
+      if (!recipients) {
+        feedback.textContent = errors.no_recipients;
+        return;
+      }
+      const label = level === "heavy" ? "Mưa lớn" : "Có mưa";
+      const areas = chosen.map((code) => names.get(code)).join(", ");
+      if (!window.confirm(`Gửi cảnh báo “${label}” tới ${recipients} thiết bị tại ${areas}?`)) {
+        feedback.textContent = "Đã hủy gửi.";
+        return;
+      }
+      const sent = await request({level, wards: chosen});
+      feedback.textContent = `Đang gửi cảnh báo tới ${sent.recipients} thiết bị.`;
+      selected.clear();
+      window.setTimeout(refresh, 1400);
     } catch (error) {
       feedback.textContent = error.message;
     } finally {
       sending = false;
-      get("push-send").disabled = false;
+      renderWards();
     }
   });
 
   refresh();
-  window.setInterval(() => { if (!document.hidden) refresh(); }, 30000);
+  window.setInterval(() => { if (!document.hidden && !sending) refresh(); }, 30000);
 })();

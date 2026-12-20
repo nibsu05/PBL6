@@ -16,13 +16,16 @@ function issue(issue_utc, mode, hours = 24) {
   }))};
 }
 
-test("future dates remain 26–28 with older replay and partial live coverage", () => {
+test("the daily forecast carries the period ending today until 19:00", () => {
   const before = Date.parse("2026-11-25T11:35:00Z");
   const replay = issue("2026-11-12T12:00:00Z", "historical_replay");
   const previous = issue("2026-11-24T12:00:00Z", "prospective");
   const days = upcoming([replay, previous], before).slice(6);
-  deepStrictEqual(days.map(({available}) => available), [true, true, false]);
-  deepStrictEqual(days.map(({window}) => window.end_utc.slice(0, 10)), ["2026-11-26", "2026-11-27", "2026-11-28"]);
+  deepStrictEqual(days.map(({fallback}) => fallback), [true, true, true]);
+  deepStrictEqual(days.map(({window}) => window.end_utc.slice(0, 10)), ["2026-11-25", "2026-11-26", "2026-11-27"]);
+  const missed = upcoming([previous], before + HOUR).slice(6);
+  deepStrictEqual(missed.map(({available}) => available), [true, true, false]);
+  deepStrictEqual(missed.map(({window}) => window.horizon), [2, 3, 3]);
   deepStrictEqual(upcoming([replay], before).slice(6).map(({available}) => available), [false, false, false]);
   const today = issue("2026-11-25T12:00:00Z", "prospective");
   const fresh = upcoming([previous, today, replay], before + HOUR).slice(6);
@@ -50,6 +53,10 @@ test("hourly slots use exact upcoming hours and the newest actual forecast", () 
   strictEqual(slots[5].window.end_utc, "2026-11-25T06:00:00.000Z");
   deepStrictEqual(upcoming([previous], now).slice(0, 6).map(({available}) => available),
     [true, true, true, true, true, false]);
+  const carried = upcoming([previous], now)[0];
+  strictEqual(carried.fallback, true);
+  strictEqual(carried.window.horizon, 2);
+  strictEqual(carried.window.start_utc, slots[0].window.start_utc);
 });
 
 test("seven past days exclude the current day and prefer Vrain totals", () => {

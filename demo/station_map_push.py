@@ -1,4 +1,4 @@
-"""Web push for the public map: subscribers, rain alerts by ward and admin announcements.
+"""Web push for the public map: subscribers and rain alerts by ward.
 
 A subscriber keeps one browser push address, the ward where they live and, if they allow it, the
 ward the phone reported the last time the app was opened. The phone works out that ward itself, so
@@ -36,6 +36,10 @@ WRITES_PER_MINUTE = 120
 TEST_COOLDOWN = 60
 DISPATCH_EVERY = 300
 TITLE_LIMIT, BODY_LIMIT = 60, 180
+MANUAL_RAIN = {
+    "rain": ("Có mưa", "Chú ý mưa khi di chuyển và theo dõi tình hình trên bản đồ."),
+    "heavy": ("Mưa lớn", "Hạn chế đi qua khu vực ngập và theo dõi các thông tin thời tiết tại địa phương."),
+}
 
 
 def utcnow():
@@ -110,7 +114,9 @@ def plan_alerts(snapshot, record, names, now):
     limits = LEVELS.get(record.get("level"), LEVELS["strong"])
     periods = {period["key"]: period for period in snapshot.get("periods", ())}
     alerts = []
-    day = periods.get("d1")
+    day_start = now.astimezone(VIETNAM).replace(hour=19, minute=0, second=0, microsecond=0)
+    day = next((period for key, period in periods.items() if key.startswith("d") and
+                datetime.fromisoformat(period["start_utc"]) == day_start), None)
     if record.get("daily") and day:
         values = ward_values(day)
         for place, code in places(record, now, "daily"):
@@ -124,7 +130,7 @@ def plan_alerts(snapshot, record, names, now):
                 body=(f"Dự báo khoảng {decimal(amount, 0)} mm từ {local(day['start_utc'], '%Hh %d/%m')} "
                       f"đến {local(day['end_utc'], '%Hh %d/%m')} tại {PLACES[place]}. "
                       "Dự báo thử nghiệm của PBL6."),
-                url="/?lead=d1", tag=f"daily-{place}"))
+                url=f"/?lead={day['key']}", tag=f"daily-{place}"))
     hours = [periods[f"h{step}"] for step in range(1, 7) if f"h{step}" in periods]
     if record.get("hourly") and hours:
         for place, code in places(record, now, "hourly"):
@@ -434,13 +440,49 @@ class PushService:
         if ward is not None and ward not in self.names():
             raise ValueError("unknown_ward")
         targets = self.store.subscribers(ward)
+        return self.queue_broadcast(title, body, ward, author, targets, background=background)
+
+    def rain_alert(self, level, wards, author, *, preview=False, background=True):
+        if not isinstance(level, str) or level not in MANUAL_RAIN:
+            raise ValueError("unknown_level")
+        names = self.names()
+        if (not isinstance(wards, list) or not wards or len(wards) > len(names)
+                or any(not isinstance(code, str) or code not in names for code in wards)):
+            raise ValueError("unknown_ward")
+        selected = set(wards)
+        now = self.clock()
+        targets = []
+        location_by_endpoint = {}
+        for record in self.store.subscribers():
+            match = next((code for _, code in places(record, now, "hourly") if code in selected), None)
+            if match:
+                targets.append(record)
+                location_by_endpoint[record["endpoint"]] = match
+        if preview:
+            return dict(recipients=len(targets), wards=len(selected))
+        if not targets:
+            raise ValueError("no_recipients")
+        title, details = MANUAL_RAIN[level]
+        body = "Cảnh báo thủ công từ PBL6. " + details
+        ward = next(iter(selected)) if len(selected) == 1 else json.dumps(sorted(selected))
+
+        def payload_for(record, identifier):
+            code = location_by_endpoint[record["endpoint"]]
+            return dict(title=(title + " tại " + names[code])[:TITLE_LIMIT],
+                        body=body[:BODY_LIMIT], url="/?area=" + code, tag=f"manual-rain-{identifier}")
+
+        return self.queue_broadcast(title, body, ward, author, targets,
+                                    payload_for=payload_for, background=background, ttl=TTL["hourly"])
+
+    def queue_broadcast(self, title, body, ward, author, targets, *, payload_for=None,
+                        background=True, ttl=TTL["broadcast"]):
         identifier = self.store.start_broadcast(title, body, ward, author, len(targets), self.clock())
 
         def run():
             delivered = failed = 0
             payload = dict(title=title, body=body, url="/", tag=f"admin-{identifier}")
             for record in targets:
-                if self.deliver(record, payload, TTL["broadcast"]):
+                if self.deliver(record, payload_for(record, identifier) if payload_for else payload, ttl):
                     delivered += 1
                 else:
                     failed += 1
@@ -501,6 +543,15 @@ class PushService:
         for item in summary["top_homes"]:
             item["name"] = names.get(item["code"], item["code"])
         for item in summary["broadcasts"]:
-            item["ward_name"] = names.get(item["ward"]) if item["ward"] else None
+            ward = item["ward"]
+            codes = json.loads(ward) if ward and ward.startswith("[") else [ward] if ward else []
+            item["ward_name"] = ", ".join(names.get(code, code) for code in codes) or None
+        reach = {code: 0 for code in names}
+        now = self.clock()
+        for record in self.store.subscribers():
+            for _, code in places(record, now, "hourly"):
+                if code in reach:
+                    reach[code] += 1
         return dict(summary, enabled=self.enabled, reason=self.reason,
-                    wards=[dict(code=code, name=name) for code, name in sorted(names.items(), key=lambda pair: pair[1])])
+                    wards=[dict(code=code, name=name, recipients=reach[code])
+                           for code, name in sorted(names.items(), key=lambda pair: pair[1])])

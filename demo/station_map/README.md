@@ -1,6 +1,6 @@
 # Web dự báo mưa tại trạm
 
-Đưa chuột xuống mép dưới màn hình để hiện nút tròn ở góc trái. Nút luôn hiện trên màn hình cảm ứng và xuất hiện khi được chọn bằng Tab. Thanh mở ra hiển thị thời điểm cập nhật dự báo gần nhất và các dải theo ngày. Kéo ngang hoặc bấm vào một đoạn. Giờ kết thúc hiện ở mốc giờ đang chọn.
+Mở **Lịch dự báo** để xem các kỳ theo giờ, theo ngày hoặc bảy ngày đã qua. Mỗi ô cực ngắn hiện cả hạn 1, 3 hoặc 6 giờ tới và khoảng mưa cụ thể, chẳng hạn 13:00–14:00. Chạm, bấm hoặc kéo qua các ô để xem. Phần theo ngày dùng các nhãn như Hôm nay, Ngày mai và Ngày kia theo giờ Việt Nam.
 
 Giao diện mặc định dùng **57 trạm chung** và lớp xã, phường cho cả hai nhánh. Mở **Công cụ → Phạm vi trạm** để hiện toàn bộ 79 trạm giờ hoặc 57 trạm ngày. **Nơi có mưa** mở danh sách bên trái, có tìm tên, lọc ngưỡng theo kỳ và xem số trạm. Bấm lại xã/phường đang chọn để trở về toàn vùng và danh sách khu vực. Trên màn hình nhỏ, bảng khu vực mở từ dưới.
 
@@ -14,24 +14,11 @@ Chú giải **Mức mưa** ở góc dưới phải ghi tên mức mưa và dải
 
 Bản đồ mặc định ở chế độ **Chỉ Đà Nẵng**, ẩn bản đồ nền ngoài đường bao. Chọn **Bản đồ đầy đủ** để mở bản đồ nền như cũ. Khi chọn xã/phường, ô chi tiết ghi số trạm có dữ liệu đứng sau giá trị cao nhất. Mốc phát, chế độ trực tiếp hay phát lại và kỳ hiệu lực hiện cạnh thanh thời gian.
 
-Khi có lượt M5-Vrain đã ghi đúng hạn, chọn lớp thử nghiệm này trong **Công cụ → Lớp hiển thị**. Mô hình đọc 13 số đo liên tiếp cuối cùng trong gói Vrain 24 giờ để tạo 12 bước cho 56 trạm thuộc 8 cụm. Cụm thiếu trạm đầu vào sẽ khuyết cả cụm. Các trạm ngoài phạm vi M5 cũng để khuyết. LightGBM R vẫn là mặc định của bản đồ giờ và cung cấp sáu giờ liên tiếp cho thông báo mưa. Các lớp đối chứng riêng ở chế độ trạm gồm Bi-LSTM R và giữ mưa vừa đo.
+Chọn **Bi-LSTM M5** ngay trên bản đồ. Khi kỳ đang xem có M5-Vrain, web ưu tiên lớp thử nghiệm này và cho phép đổi sang LightGBM R. Nếu thiếu dữ liệu mới, nút M5 mở lượt đã lưu gần nhất có kết quả và ghi rõ giờ phát. M5 đọc 13 số đo liên tiếp để tạo 12 bước lịch sử ở 56 trạm thuộc tám cụm. Cụm thiếu đầu vào để trống. LightGBM R cung cấp sáu giờ liên tiếp cho thông báo mưa tự động.
 
 Nhánh ngày dùng LightGBM B và có thêm GFS gốc trong **Công cụ → Lớp hiển thị**. Khách công khai chỉ xem tổng hợp theo xã/phường. Giao diện trạm có thêm xác suất ≥50 mm trong 24 giờ. Sau đăng nhập có Vrain thực đo, sai lệch và CSV của đúng kỳ, phạm vi đang xem. Trang Theo dõi cho đối chiếu theo lượt ngày và xem trạng thái nguồn.
 
 Bấm vào tên trạm để xem **Dự báo và thực đo** theo từng kỳ, số mm lệch và các đối chứng bật thêm. Bấm vào nhãn một kỳ trong biểu đồ để đổi kỳ trên bản đồ.
-
-## Cập nhật bản demo trên GitHub Pages
-
-Nhánh `web/demo` được xuất bản sau mỗi lần push thành công. Các tệp giao diện nằm trong `demo/station_map/`. Để xem thử bản dựng, chạy các lệnh sau từ thư mục gốc dự án.
-
-```sh
-python scripts/build_public_web_demo.py
-python -m http.server 8780 --bind 127.0.0.1 --directory _site
-```
-
-Mở [bản thử cục bộ](http://127.0.0.1:8780/) hoặc [bản GitHub Pages](https://nibsu05.github.io/PBL6/). Xem lượt triển khai mới nhất trong [GitHub Actions](https://github.com/nibsu05/PBL6/actions). Nhánh `main` là nhánh chính của dự án. Khi muốn cập nhật cả `main`, gửi pull request với các chỉnh sửa đã kiểm tra.
-
-Bản công khai dùng dữ liệu tổng hợp theo xã/phường từ Site PBL6 hiện có. Dữ liệu riêng tư, thông tin đăng nhập và tệp mô hình nằm ngoài bản dựng. Việc đưa bản dự báo mới lên nguồn dữ liệu là một quy trình riêng.
 
 ## Chạy bản phát lại trên máy khác
 
@@ -85,12 +72,12 @@ Mục **Thông báo** trên điện thoại cho người dùng bật thông báo
 
 - **Nơi bạn sống:** một xã, phường trong danh sách.
 - **Theo vị trí hiện tại:** điện thoại đổi GPS thành xã, phường ngay trên máy, dùng bản ranh giới rút gọn `/push/wards`. Máy chủ chỉ nhận mã xã, phường. Web không đọc được vị trí khi ứng dụng đóng, nên vị trí này là nơi mở ứng dụng gần nhất. Máy chủ chỉ dùng nó trong 24 giờ với dự báo ngày và 6 giờ với dự báo giờ.
-- **Báo khi nào:** mưa ngày mai (kỳ `d1`, 19h hôm nay đến 19h hôm sau, LightGBM B), mưa trong 6 giờ tới (`h1`–`h6`, LightGBM R), hoặc cả hai.
+- **Báo khi nào:** mưa ngày mai (kỳ từ 19h hôm nay đến 19h hôm sau, LightGBM B), mưa trong 6 giờ tới (LightGBM R), hoặc cả hai.
 - **Mức báo:** *Mưa to* (≥25 mm/ngày, ≥5 mm/giờ) hoặc *Cả mưa vừa* (≥10 mm/ngày, ≥1 mm/giờ). Các mốc này lấy theo chú giải bản đồ.
 
 Cứ 5 phút, máy chủ tính lại số theo xã, phường giống tệp công khai: lấy mức cao nhất trong các trạm thuộc ranh giới. Nếu đạt mức đã chọn thì máy chủ gửi thông báo. Mỗi kỳ ngày chỉ báo một lần. Dự báo giờ cho cùng một xã, phường báo cách nhau ít nhất 3 giờ. Không gửi tự động từ 22h đến 6h. Bấm vào thông báo sẽ mở bản đồ ở đúng kỳ dự báo.
 
-Admin gửi thông báo riêng ở trang **Theo dõi → Gửi thông báo tới người dùng**, cho tất cả người nhận hoặc cho một xã, phường. Trang này cũng hiện số điện thoại đang nhận và kết quả các lần gửi gần đây.
+Trong **Quản trị dự báo → Cảnh báo mưa**, chọn **Có mưa** hoặc **Mưa lớn** và một hoặc nhiều xã, phường. Hệ thống kiểm tra số thiết bị đã đăng ký có khu vực đã chọn làm nơi ở hoặc vị trí báo trong sáu giờ gần nhất. Người quản trị xem số thiết bị và xác nhận trước khi gửi. Một thiết bị phù hợp với nhiều khu vực nhận một cảnh báo.
 
 **Bật trên máy chủ:**
 
@@ -105,7 +92,7 @@ Android dùng Chrome là được. iPhone (iOS 16.4 trở lên) phải thêm tra
 
 ## Trang theo dõi
 
-- **Cập nhật ngay** thu mưa Vrain cho lịch sử gần đây và ghi đến giờ trọn vẹn đã có số. Thanh tiến độ hiển thị từng công đoạn và lỗi riêng. Nếu ngoài khung phát ngày, trang giữ lượt đã lưu. Nếu phải đợi mốc phát giờ, có thể đóng tab và để máy chủ cục bộ tiếp tục chạy.
+- **Cập nhật ngay** đưa các kỳ dự báo còn hiệu lực lên bản đồ trước khi kiểm tra lượt mới và tải lịch sử mưa Vrain. Thanh tiến độ hiển thị từng công đoạn và lỗi riêng. Trước 19h, nhánh ngày gồm kỳ kết thúc hôm nay nếu có dự báo đã lưu. Từ 19h, bản đồ giữ các kỳ trùng với lượt cũ và báo thiếu kỳ nằm ngoài tầm lượt đó. Nút cập nhật thử lượt giờ hiện tại trong khung phát. Nếu chưa có lượt phù hợp, LightGBM R có thể tính bù cho các kỳ chưa bắt đầu từ 24 giờ quan trắc Vrain đã lưu, kết thúc ở giờ hiện tại hoặc giờ liền trước. Nhãn bản đồ hiển thị mốc lượt trước hoặc mốc tính bù.
 - **Tải tệp công khai** xuất dữ liệu theo xã/phường để dùng cho bản đã xuất bản. Tệp `pbl6-forecast.json` nằm trong `public_update/` của thư mục trạng thái. Tác vụ cục bộ chuẩn bị tệp, còn ChatGPT Sites nhận tệp qua lần xuất bản riêng.
 - **Tổng quan** ghi lượt đã lưu gần nhất, độ phủ, khoảng gián đoạn, các kỳ ngày tính bù và mốc theo lịch tiếp theo. Thẻ nguồn ghi giờ mưa Vrain đã xác nhận, mốc mưa và chu kỳ GFS cần cho lượt ngày. Trang đọc trạng thái cục bộ mỗi 30 giây khi mở.
 - **Lịch phát** có 24 mốc giờ và 7 mốc ngày. Chọn một mốc để xem giờ theo lịch, hạn lưu, giờ bắt đầu thật, nguyên nhân đã ghi và trạm thiếu. Mốc đo của trạm thiếu lấy từ bản thu Vrain đã lưu của lượt và qua quy tắc QC. Tỷ lệ đúng hạn tính trên các mốc có lịch và đã đến hạn.
