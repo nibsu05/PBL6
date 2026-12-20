@@ -44,8 +44,9 @@ def aggregate(members, points, field):
     return rows, sum(row["available"] for row in rows), sum(row["available"] > 0 for row in rows)
 
 
-def future_windows(snapshots, now):
+def future_windows(snapshots, now, *, prefer_current_m5=True):
     selected = {}
+    current_hour = now.replace(minute=0, second=0, microsecond=0)
     priority = {"prospective": 2, "supplemental": 1}
     for issue in snapshots:
         origin = timestamp(issue["issue_utc"])
@@ -61,6 +62,11 @@ def future_windows(snapshots, now):
                       (window["mode"] == "prospective" or origin < recorded < timestamp(window["start_utc"])))
             if not timely:
                 continue
+            # Show both models at the same horizon when the alternative is an
+            # older, longer lead. A scheduled issue still wins at the same origin.
+            if (prefer_current_m5 and origin == current_hour and window["hours"] == 1
+                    and window.get("m5_recorded_utc") and window.get("lead") in ("h3", "h6")):
+                score += 1
             key = window["hours"], end
             ranked = (score, origin)
             if key not in selected or ranked > selected[key][0]:
@@ -93,13 +99,13 @@ def saved_m5(snapshots, members, now):
     return None
 
 
-def build_snapshot(hourly_state, now, boundary_path=WARD_BOUNDARIES):
+def build_snapshot(hourly_state, now, boundary_path=WARD_BOUNDARIES, *, prefer_current_m5=True):
     data = station_forecasts(False, hourly_state)
     roster = set(data["shared_stations"])
     members = ward_members(roster, data["stations"], json.loads(boundary_path.read_bytes()))
     if not any(members.values()):
         raise ValueError("No stations in public ward roster")
-    windows = future_windows(data["snapshots"], now)
+    windows = future_windows(data["snapshots"], now, prefer_current_m5=prefer_current_m5)
     hour = now.replace(minute=0, second=0, microsecond=0)
     local_issue = now.astimezone(VIETNAM).replace(hour=19, minute=0, second=0, microsecond=0)
     daily_issue = local_issue.astimezone(timezone.utc)

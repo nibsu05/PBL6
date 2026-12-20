@@ -16,16 +16,14 @@ from pathlib import Path
 import sqlite3
 from threading import Lock, Thread
 import time
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 from demo.station_map_live import VIETNAM
 
 
 # Rain levels follow the map legend: day 25 mm = "Mưa khá to", hour 5 mm = "Mưa to".
 LEVELS = {"strong": {"daily": 25.0, "hourly": 5.0}, "moderate": {"daily": 10.0, "hourly": 1.0}}
-DAILY_NAMES = ((100, "Mưa rất to"), (50, "Mưa to"), (25, "Mưa khá to"), (10, "Mưa vừa"), (0, "Có mưa"))
-HOURLY_NAMES = ((10, "Mưa rất to"), (5, "Mưa to"), (1, "Mưa vừa"), (0, "Có mưa"))
-PLACES = {"home": "nơi bạn sống", "here": "nơi bạn đang ở"}
+RAIN_TITLES = {"rain": "Thông báo có mưa", "heavy": "Thông báo mưa lớn"}
 # The app reports the current ward only while it is open; older reports no longer describe where the person is.
 HERE_FRESH = {"daily": timedelta(hours=24), "hourly": timedelta(hours=6)}
 HOURLY_GAP = timedelta(hours=3)
@@ -36,10 +34,6 @@ WRITES_PER_MINUTE = 120
 TEST_COOLDOWN = 60
 DISPATCH_EVERY = 300
 TITLE_LIMIT, BODY_LIMIT = 60, 180
-MANUAL_RAIN = {
-    "rain": ("Có mưa", "Chú ý mưa khi di chuyển và theo dõi tình hình trên bản đồ."),
-    "heavy": ("Mưa lớn", "Hạn chế đi qua khu vực ngập và theo dõi các thông tin thời tiết tại địa phương."),
-}
 
 
 def utcnow():
@@ -76,8 +70,8 @@ def decimal(value, digits):
     return f"{value:.{digits}f}".replace(".", ",")
 
 
-def level_name(amount, names):
-    return next(name for limit, name in names if amount >= limit)
+def rain_title(amount, branch):
+    return RAIN_TITLES["heavy" if amount >= LEVELS["strong"][branch] else "rain"]
 
 
 def quiet(now):
@@ -86,8 +80,12 @@ def quiet(now):
     return hour >= start or hour < end
 
 
-def local(value, pattern):
-    return datetime.fromisoformat(value).astimezone(VIETNAM).strftime(pattern)
+def forecast_interval(period):
+    start = datetime.fromisoformat(period["start_utc"]).astimezone(VIETNAM)
+    end = datetime.fromisoformat(period["end_utc"]).astimezone(VIETNAM)
+    if start.date() == end.date():
+        return f"{start:%H:%M}–{end:%H:%M} ngày {end:%d/%m}"
+    return f"từ {start:%H:%M %d/%m} đến {end:%H:%M %d/%m}"
 
 
 def ward_values(period):
@@ -126,10 +124,8 @@ def plan_alerts(snapshot, record, names, now):
             name = names.get(code, code)
             alerts.append(dict(
                 branch="daily", key=f"d1|{day['end_utc']}|{code}", code=code,
-                title=f"{level_name(amount, DAILY_NAMES)} ở {name}",
-                body=(f"Dự báo khoảng {decimal(amount, 0)} mm từ {local(day['start_utc'], '%Hh %d/%m')} "
-                      f"đến {local(day['end_utc'], '%Hh %d/%m')} tại {PLACES[place]}. "
-                      "Dự báo thử nghiệm của PBL6."),
+                title=rain_title(amount, "daily"),
+                body=f"{name}, {forecast_interval(day)}. Dự báo khoảng {decimal(amount, 0)} mm.",
                 url=f"/?lead={day['key']}", tag=f"daily-{place}"))
     hours = [periods[f"h{step}"] for step in range(1, 7) if f"h{step}" in periods]
     if record.get("hourly") and hours:
@@ -144,10 +140,8 @@ def plan_alerts(snapshot, record, names, now):
             later = f", cao nhất {decimal(peak, 1)} mm/giờ" if peak > amount else ""
             alerts.append(dict(
                 branch="hourly", key=f"h|{first.get('issue_utc') or first['start_utc']}|{code}", code=code,
-                title=f"Sắp {level_name(amount, HOURLY_NAMES).lower()} ở {name}",
-                body=(f"Khoảng {decimal(amount, 1)} mm trong giờ {local(first['start_utc'], '%H')}–"
-                      f"{local(first['end_utc'], '%Hh')}{later} tại {PLACES[place]}. "
-                      "Dự báo thử nghiệm của PBL6."),
+                title=rain_title(amount, "hourly"),
+                body=f"{name}, {forecast_interval(first)}. Dự báo khoảng {decimal(amount, 1)} mm{later}.",
                 url=f"/?lead={first['key']}", tag=f"hourly-{place}"))
     return alerts
 
@@ -442,8 +436,8 @@ class PushService:
         targets = self.store.subscribers(ward)
         return self.queue_broadcast(title, body, ward, author, targets, background=background)
 
-    def rain_alert(self, level, wards, author, *, preview=False, background=True):
-        if not isinstance(level, str) or level not in MANUAL_RAIN:
+    def rain_alert(self, level, wards, forecast_at, author, *, preview=False, background=True):
+        if not isinstance(level, str) or level not in RAIN_TITLES:
             raise ValueError("unknown_level")
         names = self.names()
         if (not isinstance(wards, list) or not wards or len(wards) > len(names)
@@ -451,6 +445,15 @@ class PushService:
             raise ValueError("unknown_ward")
         selected = set(wards)
         now = self.clock()
+        try:
+            moment = datetime.fromisoformat(forecast_at)
+            if moment.tzinfo is None or moment <= now:
+                raise ValueError
+            moment = moment.astimezone(VIETNAM)
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError("invalid_forecast_time") from None
+        time_label = f"{moment.hour} giờ" if moment.minute == 0 else moment.strftime("%H:%M")
+        forecast_label = f"{time_label} ngày {moment:%d/%m/%Y}"
         targets = []
         location_by_endpoint = {}
         for record in self.store.subscribers():
@@ -459,17 +462,17 @@ class PushService:
                 targets.append(record)
                 location_by_endpoint[record["endpoint"]] = match
         if preview:
-            return dict(recipients=len(targets), wards=len(selected))
+            return dict(recipients=len(targets), wards=len(selected), forecast_label=forecast_label)
         if not targets:
             raise ValueError("no_recipients")
-        title, details = MANUAL_RAIN[level]
-        body = "Cảnh báo thủ công từ PBL6. " + details
+        title = RAIN_TITLES[level]
+        body = f"Dự kiến khoảng {forecast_label}."
         ward = next(iter(selected)) if len(selected) == 1 else json.dumps(sorted(selected))
 
         def payload_for(record, identifier):
             code = location_by_endpoint[record["endpoint"]]
-            return dict(title=(title + " tại " + names[code])[:TITLE_LIMIT],
-                        body=body[:BODY_LIMIT], url="/?area=" + code, tag=f"manual-rain-{identifier}")
+            return dict(title=title, body=f"{names[code]}, khoảng {forecast_label}."[:BODY_LIMIT],
+                        url="/?" + urlencode({"area": code}), tag=f"manual-rain-{identifier}")
 
         return self.queue_broadcast(title, body, ward, author, targets,
                                     payload_for=payload_for, background=background, ttl=TTL["hourly"])
@@ -497,7 +500,7 @@ class PushService:
     def snapshot(self, now):
         from demo.station_map_public_snapshot import build_snapshot
 
-        return build_snapshot(self.hourly, now, self.boundaries)
+        return build_snapshot(self.hourly, now, self.boundaries, prefer_current_m5=False)
 
     def dispatch(self, snapshot=None):
         """Send each subscriber the rain alerts they have not had yet for the current forecasts."""

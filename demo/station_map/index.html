@@ -42,7 +42,6 @@
         <button id="rain-toggle" class="map-tool rain-toggle" type="button" aria-controls="rain-panel" aria-expanded="false" hidden>
           <span id="rain-toggle-label">Nơi có mưa</span> <span id="rain-count" aria-hidden="true"></span>
         </button>
-        <button id="m5-shortcut" class="map-tool model-shortcut" type="button" aria-controls="timeline-panel">Bi-LSTM M5</button>
       </div>
 
       <div id="map-extent" class="map-extent" role="group" aria-label="Phạm vi bản đồ" hidden>
@@ -160,22 +159,15 @@
         <div class="timeline-head">
           <h2>Lịch dự báo</h2>
           <span id="timeline-update"></span>
+          <button id="timeline-now" type="button" class="timeline-now" hidden>Về hiện tại</button>
+          <select id="timeline-model" aria-label="Mô hình dự báo"></select>
           <button id="close-timeline" class="panel-close" type="button" aria-label="Đóng lịch dự báo">×</button>
         </div>
-        <div class="timeline-groups" role="group" aria-label="Chọn khoảng thời gian">
-          <button type="button" data-timeline="hour" aria-pressed="true">Theo giờ</button>
-          <button type="button" data-timeline="day" aria-pressed="false">Theo ngày</button>
-          <button type="button" data-timeline="readings" aria-pressed="false" hidden>Mưa giờ đã qua</button>
-          <button type="button" data-timeline="history" aria-pressed="false">7 ngày qua</button>
+        <div class="timeline-track">
+          <button type="button" id="timeline-prev" class="timeline-arrow" aria-label="Kỳ trước">‹</button>
+          <div id="period-steps" class="timeline-steps" role="group" aria-label="Vuốt ngang qua các kỳ thực đo và dự báo"></div>
+          <button type="button" id="timeline-next" class="timeline-arrow" aria-label="Kỳ tiếp theo">›</button>
         </div>
-        <div id="period-steps" class="timeline-steps" role="group" aria-label="Chọn hoặc kéo qua các kỳ dự báo"></div>
-        <div id="timeline-models" class="timeline-models" role="group" aria-label="Mô hình dự báo">
-          <button type="button" data-quick-model="lightgbm">LightGBM R</button>
-          <button type="button" data-quick-model="m5">Bi-LSTM M5</button>
-          <button type="button" data-quick-model="gfs" hidden>GFS</button>
-          <span id="timeline-model-note" role="status"></span>
-        </div>
-        <p id="timeline-error" class="source-caption" role="status" hidden>Chưa đọc được mưa Vrain.</p>
       </section>
     </section>
   </main>

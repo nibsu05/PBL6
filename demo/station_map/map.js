@@ -361,6 +361,7 @@ function showTimeline(open, focus = false) {
       showRain(false);
       element("station-panel").hidden = true;
     }
+    revealTimelineSlot(true);
   }
   if (focus) {
     const active = element("period-steps").querySelector('[aria-pressed="true"]') ?? element("close-timeline");
@@ -473,22 +474,22 @@ function dayName(value, now = Date.now()) {
 
 function setTimeline() {
   const past = state.timeView === "past";
-  const forward = state.timeView === "future";
+  const pinned = state.timeView === "issue";
   const now = publication ? Date.parse(state.data.publication.captured_utc) : Date.now();
   const previous = state.activeSlot?.window.mode;
-  state.slots = past ? weekTimeline(state.data.snapshots, state.rainHistory, now)
-    : forward ? state.data.publication?.slots ??
-        todayHours(state.data.snapshots, state.rainHours, now).concat(upcoming(state.data.snapshots, now))
-      : singleIssue(state.pinnedIssue);
+  const history = pinned ? [] : weekTimeline(state.data.snapshots, state.rainHistory, now);
+  const pastHours = pinned || publication ? [] :
+    todayHours(state.data.snapshots, state.rainHours, now).filter(({available}) => available);
+  state.slots = pinned ? singleIssue(state.pinnedIssue) : history.concat(pastHours,
+    state.data.publication?.slots ?? upcoming(state.data.snapshots, now));
   state.slots = state.slots.filter(({key}) => !["h2", "h4", "h5"].includes(key));
   const requested = state.slots.find(({key}) => key === state.slotKey);
-  const choices = forward ? state.slots.filter(({key}) => !key.startsWith("p")) : state.slots;
-  const available = choices.filter((slot) => slot.available && (!forward || !requested || slot.hours === requested.hours));
+  const choices = pinned ? state.slots : past ? history : state.slots.filter(({key}) => /^[hd]/.test(key));
   const edge = past ? -1 : 0;
-  const slot = requested ?? available.at(edge) ?? choices.at(edge);
+  const slot = requested ?? choices.filter(({available}) => available).at(edge) ?? choices.at(edge);
   state.activeSlot = slot;
   state.selectedIssue = slot.issue ?? {id: "", issue_utc: slot.window.start_utc, windows: [slot.window]};
-  if (forward && !slot.key.startsWith("p")) state.futureKey = slot.key;
+  if (!pinned && /^[hd]/.test(slot.key)) state.futureKey = slot.key;
   if (observed()) state.mapLayer = "vrain";
   else if (previous === "observed" || !state.mapLayer || state.autoModel) {
     const layers = modelLayers();
@@ -498,8 +499,10 @@ function setTimeline() {
 
 function chooseSlot(key) {
   if (state.activeSlot.key === key || !state.slots.some((slot) => slot.key === key)) return;
+  if (state.timeView !== "issue") state.timeView = /^\d{4}-/.test(key) ? "past" : "future";
   state.slotKey = key;
   render();
+  revealTimelineSlot();
 }
 
 function chooseIssue(issue, lead = currentWindow().lead) {
@@ -508,12 +511,14 @@ function chooseIssue(issue, lead = currentWindow().lead) {
   state.pinnedIssue = issue;
   state.slotKey = lead;
   render();
+  revealTimelineSlot(true);
 }
 
 function showFuture() {
   state.timeView = "future";
   state.slotKey = state.futureKey;
   render();
+  revealTimelineSlot(true);
 }
 
 async function loadRainHistory() {
@@ -536,12 +541,6 @@ async function loadRainHistory() {
   }
 }
 
-function timelineKind() {
-  if (state.timeView === "past") return "history";
-  if (state.activeSlot.key.startsWith("p")) return "readings";
-  return hourly() ? "hour" : "day";
-}
-
 function hasM5(window) {
   return window.hours === 1 && (publication ? window.comparison?.model === "M5-Vrain" :
     window.points.some((point) => Number.isFinite(point.m5_vrain_mm)));
@@ -553,88 +552,93 @@ function latestM5() {
 }
 
 function openM5() {
+  const saved = latestM5();
+  if (!saved) return;
   state.autoModel = false;
   state.mapLayer = "m5";
-  if (modelLayers().includes("m5")) {
-    render();
-  } else {
-    const matching = state.slots.find((slot) => /^h[136]$/.test(slot.key) &&
-      slot.key === slot.window.lead && hasM5(slot.window));
-    const saved = latestM5();
-    if (matching) chooseSlot(matching.key);
-    else if (saved) chooseIssue(saved, saved.windows.find(hasM5).lead);
-    else {
-      state.timeView = "future";
-      state.slotKey = "h1";
-      render();
-    }
+  chooseIssue(saved, saved.windows.find(hasM5).lead);
+}
+
+function revealTimelineSlot(alignStart = false) {
+  if (element("timeline-panel").hidden) return;
+  const rail = element("period-steps");
+  const active = rail.querySelector('button[aria-pressed="true"]');
+  if (!active) return;
+  const viewport = rail.getBoundingClientRect();
+  const selected = active.getBoundingClientRect();
+  if (alignStart) rail.scrollLeft += selected.left - viewport.left - 8;
+  else if (selected.left < viewport.left) rail.scrollLeft += selected.left - viewport.left - 8;
+  else if (selected.right > viewport.right) rail.scrollLeft += selected.right - viewport.right + 8;
+}
+
+function renderTimelineModel() {
+  const picker = element("timeline-model");
+  picker.hidden = observed();
+  const layers = modelLayers();
+  const options = layers.map((key) => [key, key === "m5" ? "M5-Vrain" : layerLabel(key)]);
+  if (hourly() && !layers.includes("m5") && latestM5()) options.push(["m5-saved", "M5-Vrain đã lưu"]);
+  const signature = JSON.stringify(options);
+  if (picker.dataset.signature !== signature) {
+    picker.replaceChildren();
+    for (const [key, label] of options) option(picker, key, label);
+    picker.dataset.signature = signature;
   }
-  showTimeline(true);
+  picker.value = activeModel();
 }
 
 function renderTimeline() {
-  const kind = timelineKind();
   const rail = element("period-steps");
-  const slots = state.slots.filter(({key, hours}) =>
-    kind === "readings" ? key.startsWith("p") : kind === "hour" ? hours === 1 && !key.startsWith("p") : hours === 24);
-  const signature = JSON.stringify([kind, state.timeView, vietnamDay(Date.now()), slots.map(({key, window, fallback}) =>
+  const archived = state.timeView === "issue";
+  const signature = JSON.stringify([archived, vietnamDay(Date.now()), state.slots.map(({key, window, fallback}) =>
     [key, window.mode, window.start_utc, window.end_utc, fallback])]);
-  rail.dataset.kind = kind;
-  if (rail.dataset.signature !== signature) {
+  const rebuild = rail.dataset.signature !== signature;
+  if (rebuild) {
     rail.dataset.signature = signature;
+    const scroll = rail.scrollLeft;
     rail.replaceChildren();
-    for (const {key, hours, window, fallback} of slots) {
+    let lastGroup;
+    for (const {key, hours, window, fallback} of state.slots) {
+      const historical = key.startsWith("p") || /^\d{4}-/.test(key);
+      const group = historical ? "history" : hours === 1 ? "hour" : "day";
       const button = add(rail, "button", undefined, "time-slot");
       button.type = "button";
       button.dataset.slot = key;
       button.dataset.mode = window.mode;
-      const forecastHour = hours === 1 && kind !== "readings";
-      const title = forecastHour ? (state.timeView === "issue" ? periodName(window) : key.slice(1) + " giờ tới") :
-        hours === 1 ? dayName(window.start_utc) : dayName(window.end_utc);
-      const when = hours === 1
+      if (lastGroup && lastGroup !== group) button.classList.add("time-slot-boundary");
+      lastGroup = group;
+
+      const time = hours === 1
         ? timelineClock.format(new Date(window.start_utc)) + "–" + timelineClock.format(new Date(window.end_utc))
-        : "Đến " + timelineClock.format(new Date(window.end_utc));
+        : dayName(window.end_utc);
+      const horizon = historical ? windowLabel(window) : hours === 24 ? "Đến " +
+        timelineClock.format(new Date(window.end_utc)) : archived ? periodName(window) : key.slice(1) + " giờ tới";
       const status = window.mode === "missing" ? "Chưa có số" : window.mode === "supplemental" ? "Tính bù" :
-        fallback ? "Lượt trước" : window.mode === "observed" ? "Thực đo" : "";
-      add(button, "strong", title);
-      add(button, "span", when, "time-slot-clock");
-      if (status) add(button, "small", status, "time-slot-status");
-      button.title = [title, validity(window), status || windowLabel(window)].join(" · ");
+        fallback ? "Lượt trước" : "";
+      add(button, "strong", time, "time-slot-clock");
+      add(button, "span", status && historical ? status : horizon, "time-slot-caption");
+      if (status && !historical) add(button, "i", undefined, "time-slot-mark").setAttribute("aria-hidden", "true");
+      button.title = [horizon, validity(window), status || windowLabel(window)].join(" · ");
       button.setAttribute("aria-label", button.title);
     }
+    rail.scrollLeft = scroll;
   }
-  const active = state.activeSlot.key;
-  for (const button of rail.querySelectorAll("button[data-slot]")) {
-    button.setAttribute("aria-pressed", String(button.dataset.slot === active));
-  }
-  for (const button of document.querySelectorAll("[data-timeline]")) {
-    button.setAttribute("aria-pressed", String(button.dataset.timeline === kind));
-    if (button.dataset.timeline === "readings") button.hidden = !state.rainHours.length;
-  }
+
+  const selected = state.slots.findIndex(({key}) => key === state.activeSlot.key);
+  rail.querySelectorAll("button[data-slot]").forEach((button, index) => {
+    button.setAttribute("aria-pressed", String(index === selected));
+    button.tabIndex = index === selected ? 0 : -1;
+  });
+  element("timeline-prev").disabled = selected <= 0;
+  element("timeline-next").disabled = selected >= state.slots.length - 1;
+  element("timeline-now").hidden = !archived && !state.activeSlot.key.startsWith("p") && state.timeView !== "past";
   const window = currentWindow();
-  const recorded = state.mapLayer === "m5" ? window.comparison?.recorded_utc ?? window.m5_recorded_utc : window.recorded_utc;
+  const shortSource = window.mode === "missing" ? "Chưa có số" : observed() ? "Thực đo Vrain" :
+    window.mode === "supplemental" ? "Tính bù" : state.activeSlot.fallback ? "Lượt trước" : "";
   const stamp = element("timeline-update");
-  const savedLabel = state.timeView === "issue" ? "Lượt đã lưu · " + localTime(state.selectedIssue.issue_utc) : "";
-  stamp.textContent = savedLabel || (recorded ? "Ghi lúc " + localTime(recorded) :
-    window.mode === "missing" ? "Chưa có dự báo cho kỳ này" : windowLabel(window));
-  const models = element("timeline-models");
-  models.hidden = !["hour", "day"].includes(kind);
-  const choices = modelLayers();
-  for (const button of models.querySelectorAll("[data-quick-model]")) {
-    const model = button.dataset.quickModel;
-    const offered = choices.includes(model);
-    button.hidden = model === "m5" ? kind !== "hour" : !offered;
-    button.disabled = model === "m5" && !offered && !latestM5();
-    button.textContent = model === "m5" && !offered && latestM5() ? "Xem lượt M5 đã lưu" : layerLabel(model);
-    button.setAttribute("aria-pressed", String(!button.hidden && state.mapLayer === model));
-  }
-  const count = publication ? window.comparison?.stations_with_forecast :
-    window.points.filter((point) => Number.isFinite(point.m5_vrain_mm)).length;
-  element("timeline-model-note").textContent = kind === "hour" ?
-    (choices.includes("m5") ? "M5 có số cho " + count + "/56 trạm" : "Kỳ đang xem chưa có M5") : "";
-  const historyStatus = element("timeline-error");
-  historyStatus.hidden = kind !== "history" || (!state.historyError && slots.some(({available}) => available));
-  historyStatus.textContent = "Chưa có số liệu cho các ngày này.";
+  stamp.textContent = archived ? "Lượt lưu " + localTime(state.selectedIssue.issue_utc) : shortSource;
+  stamp.title = validity(window);
+  renderTimelineModel();
+  if (rebuild) revealTimelineSlot();
 }
 
 function bindTimeline() {
@@ -644,68 +648,59 @@ function bindTimeline() {
   new ResizeObserver(() => {
     if (!panel.hidden) shell.style.setProperty("--timeline-panel-height", panel.offsetHeight + "px");
   }).observe(panel);
-
-  for (const button of document.querySelectorAll("[data-timeline]")) {
-    button.addEventListener("click", () => {
-      const kind = button.dataset.timeline;
-      const previous = state.timeView;
-      state.timeView = kind === "history" ? "past" : "future";
-      state.slotKey = kind === "day" ? "d1" : kind === "hour" ? "h1" : null;
-      if (kind === "readings") {
-        const rows = todayHours(state.data.snapshots, state.rainHours, Date.now());
-        state.slotKey = rows.filter(({available}) => available).at(-1)?.key ?? rows.at(-1)?.key ?? "h1";
-      }
-      if (kind !== "history" || previous !== "past") render();
-      if (kind === "history") loadRainHistory();
-    });
-  }
-  element("m5-shortcut").addEventListener("click", openM5);
-  for (const button of document.querySelectorAll("[data-quick-model]")) {
-    button.addEventListener("click", () => {
-      if (button.dataset.quickModel === "m5") openM5();
-      else {
-        state.mapLayer = button.dataset.quickModel;
-        state.autoModel = false;
-        render();
-      }
-    });
-  }
-
-  const buttons = () => [...rail.querySelectorAll("button[data-slot]")];
-  rail.addEventListener("click", (event) => {
-    const button = event.target.closest("button[data-slot]");
-    if (button) chooseSlot(button.dataset.slot);
+  element("timeline-now").addEventListener("click", () => {
+    state.futureKey = "h1";
+    showFuture();
   });
-  rail.addEventListener("keydown", (event) => {
-    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-    const items = buttons();
-    const at = items.indexOf(document.activeElement);
-    if (at < 0) return;
-    const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 :
-      Math.max(0, Math.min(items.length - 1, at + (event.key === "ArrowLeft" ? -1 : 1)));
-    event.preventDefault();
-    chooseSlot(items[next].dataset.slot);
-    items[next].focus();
+
+  element("timeline-model").addEventListener("change", (event) => {
+    if (event.target.value === "m5-saved") openM5();
+    else {
+      state.mapLayer = event.target.value;
+      state.autoModel = false;
+      render();
+    }
   });
+  const move = (offset, focus = false) => {
+    const index = state.slots.findIndex(({key}) => key === state.activeSlot.key);
+    const next = state.slots[Math.max(0, Math.min(state.slots.length - 1, index + offset))];
+    chooseSlot(next.key);
+    if (focus) rail.querySelector('[aria-pressed="true"]')?.focus({preventScroll: true});
+  };
+  element("timeline-prev").addEventListener("click", () => move(-1));
+  element("timeline-next").addEventListener("click", () => move(1));
+
   let drag;
+  let moved = false;
   rail.addEventListener("pointerdown", (event) => {
-    if (event.isPrimary && event.button === 0 && ["hour", "day"].includes(rail.dataset.kind)) {
-      drag = {id: event.pointerId, x: event.clientX};
+    moved = false;
+    if (event.isPrimary && event.pointerType === "mouse" && event.button === 0) {
+      drag = {id: event.pointerId, x: event.clientX, scroll: rail.scrollLeft};
     }
   });
   rail.addEventListener("pointermove", (event) => {
-    if (drag?.id !== event.pointerId || Math.abs(event.clientX - drag.x) < 6) return;
+    if (drag?.id !== event.pointerId || Math.abs(event.clientX - drag.x) < 5) return;
+    moved = true;
     if (!rail.hasPointerCapture(event.pointerId)) rail.setPointerCapture(event.pointerId);
-    const item = buttons().find((button) => {
-      const bounds = button.getBoundingClientRect();
-      return event.clientX >= bounds.left && event.clientX < bounds.right;
-    });
-    if (item) chooseSlot(item.dataset.slot);
+    rail.scrollLeft = drag.scroll + drag.x - event.clientX;
   });
   for (const type of ["pointerup", "pointercancel"]) {
-    window.addEventListener(type, (event) => { if (drag?.id === event.pointerId) drag = null; });
+    window.addEventListener(type, (event) => {
+      if (drag?.id === event.pointerId) drag = null;
+    });
   }
+  rail.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-slot]");
+    if (button && (!moved || event.detail === 0)) chooseSlot(button.dataset.slot);
+  });
+  rail.addEventListener("keydown", (event) => {
+    const offset = {ArrowLeft: -1, ArrowRight: 1, Home: -state.slots.length, End: state.slots.length}[event.key];
+    if (offset === undefined) return;
+    event.preventDefault();
+    move(offset, true);
+  });
 }
+
 
 function renderChart() {
   const chart = element("station-chart");
@@ -1036,7 +1031,6 @@ function renderAreaPanel() {
   state.listLayer = observed() ? "vrain" : activeModel();
   const field = rainLayers[state.listLayer].field;
   element("rain-title").textContent = observed() ? "Nơi ghi nhận có mưa" : "Nơi dự kiến có mưa";
-  element("rain-toggle-label").textContent = observed() ? "Mưa đã đo" : "Nơi có mưa";
   element("area-unit").textContent = periodUnit();
   element("area-heavy-filter").textContent = "Từ " + formatAmount(heavy) + " mm";
   element("area-note").textContent = "Bảng " + layerLabel(state.listLayer) + " · có mưa từ " +
@@ -1144,7 +1138,7 @@ function renderIssueStatus() {
   const originalPeriod = (window.hours === 1 ? "Giờ " : "Ngày ") + originalLead.slice(1);
   const label = observed() ? "Lượng mưa thực đo Vrain của kỳ đang xem." :
     window.mode === "missing" ? "Chưa có dữ liệu cho kỳ đã chọn." :
-    window.mode === "supplemental" ? "Tính bù lúc " + localTime(window.recorded_utc) +
+    window.mode === "supplemental" ? "Tính bù lúc " + localTime(savedAt ?? window.recorded_utc) +
       " theo mốc " + localTime(selected.issue_utc) + " (VN)." :
     state.activeSlot.fallback ? "Dùng " + originalPeriod + " của lượt " + localTime(selected.issue_utc) +
       " (VN)." + (savedAt ? " Ghi lúc " + localTime(savedAt) + " (VN)." : "") :

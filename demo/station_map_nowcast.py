@@ -12,9 +12,28 @@ from demo.station_map_live import read_optional, timestamp
 REPLAY = (Path(__file__).resolve().parents[1] / "data/operational/station_nowcast_2026_11_24"
           / "station_nowcast_replay_private.json")
 HOURLY = REPLAY.parents[1] / "station_map_web/hourly"
+M5_RELEASE = REPLAY.parents[1] / "m5_vrain_2026_12_19"
 ISSUE_DELAY = timedelta(minutes=15)
 HOURLY_RUN_DELAY = timedelta(minutes=5)
 HOUR = timedelta(hours=1)
+
+
+def m5_station_ids(release=M5_RELEASE):
+    """Read the fixed station list from the enabled, evaluated bundle."""
+    enabled = read_optional(release / "enabled.json")
+    if not enabled:
+        return set()
+    try:
+        raw = (release / "bundle/manifest.json").read_bytes()
+        if hashlib.sha256(raw).hexdigest() != enabled.get("bundle"):
+            return set()
+        bundle = json.loads(raw)
+        stations = [sid for group in bundle["groups"].values() for sid in group["stations"]]
+        if bundle["name"] == "M5-Vrain" and len(stations) == len(set(stations)) == 56:
+            return set(stations)
+    except (OSError, ValueError, TypeError, KeyError):
+        pass
+    return set()
 
 
 def hourly_display(state):
@@ -174,7 +193,25 @@ def read_hourly_forecast(folder, index):
         return None
 
 
-def attach_m5(folder, index, rows, now):
+def merge_m5_rows(rows, roster, predictions, leads):
+    """Allow gauges with 13 valid hours even when the 24-hour model has no row."""
+    if not isinstance(predictions, dict) or not predictions or not predictions.keys() <= set(roster):
+        return False
+    extra = {}
+    for sid, values in predictions.items():
+        if (not isinstance(values, list) or len(values) != len(leads) or
+                any(type(v) not in (int, float) or not math.isfinite(v) or v < 0 for v in values)):
+            return False
+        series = [None] * 6
+        for lead, value in zip(leads, values):
+            series[lead - 1] = value
+        extra[sid] = series
+    for sid, series in extra.items():
+        rows.setdefault(sid, {"forecasts": {}})["forecasts"]["M5_Vrain"] = series
+    return True
+
+
+def attach_m5(folder, index, rows, now, roster=None):
     """Read the separate M5 issue only when it used the same timely input."""
     path = folder.parents[1] / "m5_vrain" / (folder.name + ".json")
     data = read_optional(path)
@@ -187,18 +224,26 @@ def attach_m5(folder, index, rows, now):
                 or data["input_sha256"] != index["input_sha256"]
                 or data["forecast_sha256"] != index["forecast_sha256"]
                 or not timestamp(index["recorded_utc"]) <= recorded <= now
-                or recorded >= origin + ISSUE_DELAY
-                or not isinstance(data["by_station"], dict) or not data["by_station"]):
+                or recorded >= origin + ISSUE_DELAY):
             return None
-        extra = {}
-        for sid, values in data["by_station"].items():
-            if (sid not in rows or not isinstance(values, list) or len(values) != 3 or
-                    any(type(v) not in (int, float) or not math.isfinite(v) or v < 0 for v in values)):
-                return None
-            extra[sid] = [values[0], None, values[1], None, None, values[2]]
-        for sid, values in extra.items():
-            rows[sid]["forecasts"]["M5_Vrain"] = values
-        return data["recorded_utc"]
+        if merge_m5_rows(rows, rows if roster is None else roster, data["by_station"], (1, 3, 6)):
+            return data["recorded_utc"]
+    except (KeyError, ValueError, TypeError):
+        return None
+
+
+def attach_supplemental_m5(candidate, roster, now):
+    """Show only future M5 windows calculated from this same saved Vrain input."""
+    try:
+        m5 = candidate["m5"]
+        origin = timestamp(candidate["issue_time"])
+        recorded = timestamp(m5["recorded_utc"])
+        leads = [h for h in (3, 6) if recorded < origin + (h - 1) * HOUR]
+        if (not leads or m5["leads"] != leads or m5["input_sha256"] != candidate["input_sha256"]
+                or not timestamp(candidate["recorded_utc"]) <= recorded <= now):
+            return None
+        if merge_m5_rows(candidate["by_station"], roster, m5["by_station"], leads):
+            return m5["recorded_utc"]
     except (KeyError, ValueError, TypeError):
         return None
 
@@ -216,13 +261,15 @@ def live_hourly(state, authenticated, now=None):
             roster = {s["id"]: s for s in data["stations"]}
             truth = hourly_truth(folder, index, now) if authenticated else None
             observed = (truth or {}).get("by_station", {})
-            rows = {sid: dict(forecasts=row["forecasts"], **({"observed": observed.get(sid)} if authenticated else {}))
-                    for sid, row in data["by_station"].items()}
+            rows = {sid: dict(forecasts=row["forecasts"]) for sid, row in data["by_station"].items()}
         except (OSError, KeyError, TypeError, ValueError):
             continue
         for sid, station in roster.items():
             stations.setdefault(sid, station)
-        m5_time = attach_m5(folder, index, rows, now)
+        m5_time = attach_m5(folder, index, rows, now, roster)
+        if authenticated:
+            for sid, row in rows.items():
+                row["observed"] = observed.get(sid)
         issues.append(dict(issue_time=data["issue_time"], valid_until=data["valid_until"], by_station=rows,
                            **({"m5_recorded_utc": m5_time} if m5_time else {}),
                            recorded_utc=index["recorded_utc"], mode="prospective"))
@@ -251,8 +298,10 @@ def live_hourly(state, authenticated, now=None):
             continue
         for sid, station in roster.items():
             stations.setdefault(sid, station)
+        m5_time = attach_supplemental_m5(candidate, roster, now)
         issues.append(dict(issue_time=candidate["issue_time"], valid_until=candidate["valid_until"],
                            by_station=candidate["by_station"], available_leads=leads,
+                           **({"m5_recorded_utc": m5_time} if m5_time else {}),
                            recorded_utc=candidate["recorded_utc"], mode="supplemental"))
     return dict(stations=list(stations.values()), issues=issues)
 

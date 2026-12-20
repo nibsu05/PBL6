@@ -285,7 +285,8 @@ class MapHandler(BaseHTTPRequestHandler):
         if not push.enabled:
             self.reply_json({'error': 'push_unavailable'}, 503)
             return
-        if not {'level', 'wards'} <= body.keys() or not body.keys() <= {'level', 'wards', 'preview'}:
+        if (not {'level', 'wards', 'forecast_at'} <= body.keys()
+                or not body.keys() <= {'level', 'wards', 'forecast_at', 'preview'}):
             self.reply_json({'error': 'invalid_request'}, 400)
             return
         preview = body.get("preview", False)
@@ -293,7 +294,8 @@ class MapHandler(BaseHTTPRequestHandler):
             self.reply_json({'error': 'invalid_request'}, 400)
             return
         try:
-            self.reply_json(push.rain_alert(body['level'], body['wards'], user, preview=preview), 200 if preview else 202)
+            result = push.rain_alert(body['level'], body['wards'], body['forecast_at'], user, preview=preview)
+            self.reply_json(result, 200 if preview else 202)
         except ValueError as error:
             self.reply_json({'error': str(error)}, 400)
         except (OSError, sqlite3.Error):

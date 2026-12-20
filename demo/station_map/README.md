@@ -1,8 +1,8 @@
 # Web dự báo mưa tại trạm
 
-Mở **Lịch dự báo** để xem các kỳ theo giờ, theo ngày hoặc bảy ngày đã qua. Mỗi ô cực ngắn hiện cả hạn 1, 3 hoặc 6 giờ tới và khoảng mưa cụ thể, chẳng hạn 13:00–14:00. Chạm, bấm hoặc kéo qua các ô để xem. Phần theo ngày dùng các nhãn như Hôm nay, Ngày mai và Ngày kia theo giờ Việt Nam.
+Mở **Lịch dự báo** rồi vuốt ngang trên một dải thời gian để xem mưa đã đo, dự báo theo giờ và dự báo theo ngày. Mốc cực ngắn hiện khoảng giờ thực tế cùng hạn 1, 3 hoặc 6 giờ. Mốc ngày có nhãn Hôm nay, Ngày mai hoặc Ngày kia và giờ kết thúc kỳ 24 giờ.
 
-Giao diện mặc định dùng **57 trạm chung** và lớp xã, phường cho cả hai nhánh. Mở **Công cụ → Phạm vi trạm** để hiện toàn bộ 79 trạm giờ hoặc 57 trạm ngày. **Nơi có mưa** mở danh sách bên trái, có tìm tên, lọc ngưỡng theo kỳ và xem số trạm. Bấm lại xã/phường đang chọn để trở về toàn vùng và danh sách khu vực. Trên màn hình nhỏ, bảng khu vực mở từ dưới.
+Khi máy chủ bật M5-Vrain và cả hai nhánh có cùng danh sách này, phạm vi mặc định của bản đồ là **56 trạm chung**. Quản trị viên có thể đổi phạm vi trong **Công cụ → Phạm vi trạm**. **Nơi có mưa** mở danh sách bên trái, có tìm tên, lọc ngưỡng theo kỳ và xem số trạm. Bấm lại xã/phường đang chọn để trở về toàn vùng và danh sách khu vực. Trên màn hình nhỏ, bảng khu vực mở từ dưới.
 
 Kéo lùi trong dải hôm nay để xem các giờ đã qua từ 00h. Các giờ đã qua ưu tiên thực đo Vrain. Bản đồ hiển thị Giờ 1, 3 và 6. Mỗi mốc có độ dài một giờ. Ví dụ, phát lúc 10h thì Giờ 3 là 12h–13h. Ba kỳ ngày ghi ngày kết thúc kỳ mưa 19h–19h. Kỳ chưa có số được tô tối và khóa. Mở **Công cụ → Lần phát dự báo** để chọn một lượt lưu hoặc phát lại cụ thể.
 
@@ -14,7 +14,9 @@ Chú giải **Mức mưa** ở góc dưới phải ghi tên mức mưa và dải
 
 Bản đồ mặc định ở chế độ **Chỉ Đà Nẵng**, ẩn bản đồ nền ngoài đường bao. Chọn **Bản đồ đầy đủ** để mở bản đồ nền như cũ. Khi chọn xã/phường, ô chi tiết ghi số trạm có dữ liệu đứng sau giá trị cao nhất. Mốc phát, chế độ trực tiếp hay phát lại và kỳ hiệu lực hiện cạnh thanh thời gian.
 
-Chọn **Bi-LSTM M5** ngay trên bản đồ. Khi kỳ đang xem có M5-Vrain, web ưu tiên lớp thử nghiệm này và cho phép đổi sang LightGBM R. Nếu thiếu dữ liệu mới, nút M5 mở lượt đã lưu gần nhất có kết quả và ghi rõ giờ phát. M5 đọc 13 số đo liên tiếp để tạo 12 bước lịch sử ở 56 trạm thuộc tám cụm. Cụm thiếu đầu vào để trống. LightGBM R cung cấp sáu giờ liên tiếp cho thông báo mưa tự động.
+Chọn **M5-Vrain** trong danh sách mô hình ở thanh thời gian. Khi kỳ đang xem có M5-Vrain, web ưu tiên lớp thử nghiệm này và cho phép đổi sang LightGBM R. Nếu kỳ đó thiếu M5, danh sách có thể mở lượt đã lưu gần nhất và ghi rõ giờ phát. M5 đọc 13 số đo liên tiếp để tạo 12 bước lịch sử ở 56 trạm thuộc tám cụm. Cụm thiếu đầu vào để trống. LightGBM R cần đủ 24 giờ riêng ở mỗi trạm. Hai mô hình kiểm tra dữ liệu đầu vào độc lập.
+
+Khi cập nhật muộn, hệ thống chỉ tính bù M5 cho các kỳ chưa bắt đầu từ cùng bản dữ liệu Vrain với LightGBM R. Ở hạn 3 và 6 giờ, bản đồ ưu tiên cặp dự báo cùng mốc hiện tại khi lượt đúng lịch gần nhất đã cũ. Mỗi mô hình lưu riêng giờ tính. Việc kiểm chứng lượt phát đúng lịch vẫn dùng kho dự báo gốc. Thông báo tự động theo giờ giữ sáu hạn của LightGBM R và ưu tiên lượt đúng lịch.
 
 Nhánh ngày dùng LightGBM B và có thêm GFS gốc trong **Công cụ → Lớp hiển thị**. Khách công khai chỉ xem tổng hợp theo xã/phường. Giao diện trạm có thêm xác suất ≥50 mm trong 24 giờ. Sau đăng nhập có Vrain thực đo, sai lệch và CSV của đúng kỳ, phạm vi đang xem. Trang Theo dõi cho đối chiếu theo lượt ngày và xem trạng thái nguồn.
 
@@ -58,7 +60,7 @@ Tạo lịch sử ngày bằng `.venv\Scripts\python.exe -X utf8 scripts/prepare
 
 Lấy tệp hình học trên máy mới bằng `.venv\Scripts\python.exe -X utf8 scripts/prepare_station_map_areas.py`. Trình tạo đường bao dùng Shapely trong `demo/station_map/requirements.txt`. Hai tệp lưu cục bộ là `wards-48.geojson` cho lớp xã/phường và `danang-outline.geojson` để giới hạn bản đồ nền. Nếu thiếu đường bao, web vẫn mở lớp xã/phường. Nếu thiếu cả ranh giới xã/phường, web mở theo trạm.
 
-Nguồn ranh giới tham chiếu là tinhthanhpho.com, bản 2026.10.8 theo đơn vị cấp xã hiện hành. Kiểm tra 94 vùng, ghép đủ 57 trạm vào 40 xã/phường theo phép chứa điểm. Trong 40 nơi có trạm, 28 nơi chỉ có một trạm. Không gán trạm sang khu vực gần nhất. Đặc khu Hoàng Sa có trong bộ ranh giới và nằm ngoài khung nhìn mặc định vì không có trạm trong bộ dự báo. [Tệp nguồn](https://www.tinhthanhpho.com/data/wards-48.geojson) · [Giấy phép CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+Nguồn ranh giới tham chiếu là tinhthanhpho.com, bản 2026.10.8 theo đơn vị cấp xã hiện hành. Với phạm vi 56 trạm chung, có 40 trong 94 xã/phường chứa trạm và 29 nơi chỉ có một trạm. Không gán trạm sang khu vực gần nhất. Đặc khu Hoàng Sa có trong bộ ranh giới và nằm ngoài khung nhìn mặc định vì không có trạm trong bộ dự báo. [Tệp nguồn](https://www.tinhthanhpho.com/data/wards-48.geojson) · [Giấy phép CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ### Giao diện điện thoại
 
@@ -75,9 +77,9 @@ Mục **Thông báo** trên điện thoại cho người dùng bật thông báo
 - **Báo khi nào:** mưa ngày mai (kỳ từ 19h hôm nay đến 19h hôm sau, LightGBM B), mưa trong 6 giờ tới (LightGBM R), hoặc cả hai.
 - **Mức báo:** *Mưa to* (≥25 mm/ngày, ≥5 mm/giờ) hoặc *Cả mưa vừa* (≥10 mm/ngày, ≥1 mm/giờ). Các mốc này lấy theo chú giải bản đồ.
 
-Cứ 5 phút, máy chủ tính lại số theo xã, phường giống tệp công khai: lấy mức cao nhất trong các trạm thuộc ranh giới. Nếu đạt mức đã chọn thì máy chủ gửi thông báo. Mỗi kỳ ngày chỉ báo một lần. Dự báo giờ cho cùng một xã, phường báo cách nhau ít nhất 3 giờ. Không gửi tự động từ 22h đến 6h. Bấm vào thông báo sẽ mở bản đồ ở đúng kỳ dự báo.
+Cứ 5 phút, máy chủ lấy mức cao nhất trong các trạm thuộc ranh giới của từng xã, phường. Nếu đạt mức đã chọn thì máy chủ gửi thông báo. Tiêu đề là **Thông báo có mưa** hoặc **Thông báo mưa lớn**. Dòng dưới ghi tên xã, phường và thời gian dự kiến. Mỗi kỳ ngày chỉ báo một lần. Dự báo giờ cho cùng một xã, phường báo cách nhau ít nhất 3 giờ. Không gửi tự động từ 22h đến 6h.
 
-Trong **Quản trị dự báo → Cảnh báo mưa**, chọn **Có mưa** hoặc **Mưa lớn** và một hoặc nhiều xã, phường. Hệ thống kiểm tra số thiết bị đã đăng ký có khu vực đã chọn làm nơi ở hoặc vị trí báo trong sáu giờ gần nhất. Người quản trị xem số thiết bị và xác nhận trước khi gửi. Một thiết bị phù hợp với nhiều khu vực nhận một cảnh báo.
+Trong **Quản trị dự báo → Cảnh báo mưa**, chọn **Có mưa** hoặc **Mưa lớn**, ngày và giờ dự báo theo giờ Việt Nam, cùng một hoặc nhiều xã, phường. Hệ thống kiểm tra số thiết bị đã đăng ký có khu vực đã chọn làm nơi ở hoặc vị trí báo trong sáu giờ gần nhất. Người quản trị xem số thiết bị và xác nhận trước khi gửi. Thông báo được gửi ngay, còn thời điểm trong nội dung là lúc dự kiến có mưa. Một thiết bị phù hợp với nhiều khu vực nhận một thông báo.
 
 **Bật trên máy chủ:**
 

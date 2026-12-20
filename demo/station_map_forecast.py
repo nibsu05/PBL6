@@ -6,7 +6,7 @@ import io
 import math
 from pathlib import Path
 
-from demo.station_map_nowcast import HOURLY, REPLAY, live_hourly, nowcast_replay
+from demo.station_map_nowcast import HOURLY, REPLAY, live_hourly, m5_station_ids, nowcast_replay
 from demo.station_map_status import available_forecasts, forecast_payload
 
 
@@ -121,7 +121,7 @@ def combine_forecasts(daily, hourly, authenticated):
                                 end_utc=end.isoformat(), mode=mode, points=points,
                                 recorded_utc=recorded,
                                 has_truth=any(point.get("observed_mm") is not None for point in points)))
-            if hours == 1 and n in (1, 3, 6) and h and h.get("m5_recorded_utc"):
+            if hours == 1 and h and h.get("m5_recorded_utc") and any(p.get("m5_vrain_mm") is not None for p in points):
                 windows[-1]["m5_recorded_utc"] = h["m5_recorded_utc"]
         modes = {w["mode"] for w in windows}
         live = "prospective" in modes
@@ -140,7 +140,11 @@ def station_forecasts(authenticated, state=HOURLY):
     except FileNotFoundError:
         daily = {"stations": [], "snapshots": []}
     hourly = collect_hourly(authenticated, state)
-    return combine_forecasts(daily, hourly, authenticated)
+    forecasts = combine_forecasts(daily, hourly, authenticated)
+    m5_roster = m5_station_ids()
+    if m5_roster and m5_roster <= set(forecasts["shared_stations"]):
+        forecasts["shared_stations"] = sorted(m5_roster)
+    return forecasts
 
 
 def export_period(data, issue_id, lead, scope):

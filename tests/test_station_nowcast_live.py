@@ -58,6 +58,37 @@ class HourlyTrialTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             worker.model_inputs(shifted, scaler)
 
+    def test_old_gap_does_not_remove_recent_gauge_values_from_m5_input(self):
+        clocks = pd.date_range(end=ORIGIN, periods=24, freq="h")
+        history = pd.DataFrame({"A": [0.] * 24, "B": [np.nan] + [2.] * 23}, index=clocks)
+        source = Mock()
+        source.matrix.return_value = (history, [{"retrieved_utc": (ORIGIN + timedelta(minutes=5)).isoformat()}])
+        source.registry = pd.DataFrame(dict(canonical_id=["A", "B"], modern_name=["An", "Bình"],
+                                            latitude=[16, 16], longitude=[108, 108]))
+        scaler = dict(train_stations=["A", "B"], roster=["A", "B"])
+        with tempfile.TemporaryDirectory() as temp:
+            state = Path(temp)
+            write_json(state / "fit_manifest.json", {})
+            values = {model: np.zeros((1, 6)) for model in worker.MODELS}
+            at = ORIGIN + timedelta(minutes=7)
+            with (patch.object(worker.ns, "PRIVATE", state), patch.object(worker.alerts, "ARTIFACTS", state / "off"),
+                  patch.object(worker, "read_fit", return_value=({"replay_method": "LightGBM_R"}, scaler)),
+                  patch.object(worker, "forecast_values", return_value=values),
+                  patch.object(worker, "utcnow", return_value=at), patch.object(worker, "evaluated_m5") as load):
+                folder = worker.fresh_attempt(state, ORIGIN)
+                issued = worker.record_forecast(state, folder, source, ORIGIN, False)
+                self.assertEqual(issued["stations"], 1)
+                load.return_value.predict.return_value = dict(name="M5-Vrain", version="test", missing_clusters=[],
+                                                              leads=[1, 3, 6], by_station={"A": [0, 0, 0], "B": [1, 3, 6]})
+                self.assertEqual(worker.record_m5(state, ORIGIN)["stations"], 2)
+                window, _ = load.return_value.predict.call_args.args
+                self.assertTrue(window["B"].tail(13).eq(2).all())
+                self.assertTrue(pd.isna(window["B"].iloc[0]))
+            write_json(state / "display.json", {"enabled": True})
+            rows = live_hourly(state, False, at)["issues"][0]["by_station"]
+            self.assertEqual(rows["A"]["forecasts"]["LightGBM_R"], [0] * 6)
+            self.assertEqual(rows["B"]["forecasts"], {"M5_Vrain": [1, None, 3, None, None, 6]})
+
     def test_pilot_visibility_and_later_verification(self):
         with tempfile.TemporaryDirectory() as temp:
             state = Path(temp)
