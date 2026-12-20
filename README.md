@@ -64,7 +64,7 @@ print(daily.groupby("horizon")[["gfs_rain_mm", "y_mm"]].mean())
 
 ## Hướng dẫn sử dụng
 
-### 1. Xem demo, không cần cài gì
+### 1. Demo dùng ngay
 
 Mở **https://www.dut2315-dubaoluongmua.click/**.
 
@@ -123,13 +123,5 @@ Dữ liệu gốc, mô hình đã huấn luyện, dự báo từng lượt và t
 - **GFS** (NOAA): dự báo thời tiết số, chu kỳ 00 UTC, dùng cho nhánh ngắn hạn.
 - **ERA5** (Copernicus): khí tượng tái phân tích theo giờ, dùng trong thí nghiệm hồi cứu của nhánh cực ngắn.
 - **Ranh giới xã/phường**: tinhthanhpho.com, giấy phép CC BY 4.0.
-
-## Nhóm thực hiện
-
-| Thành viên | Phụ trách |
-|---|---|
-| Nguyễn Phước Thịnh | Nhánh ngắn hạn (LightGBM hiệu chỉnh GFS), giao diện điện thoại và thông báo |
-| Trần Nguyễn Duy Tân | Nhánh cực ngắn (Bi-LSTM theo cụm + attention) |
-| Lê Bá Bảo Thái | Website, hệ thống vận hành tự động |
 
 Thành viên sửa website: tạo nhánh riêng từ `web/local` và gửi pull request về `web/local` để kiểm tra trước khi đưa lên máy chạy demo. Xem [cách vận hành qua tên miền](demo/station_map/REMOTE.md).
