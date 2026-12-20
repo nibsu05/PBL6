@@ -2,7 +2,9 @@
 
 from datetime import datetime, timedelta, timezone
 import json
+import logging
 import math
+from threading import Lock
 
 from demo.station_map_forecast import PERIODS, station_forecasts
 from demo.station_map_live import VIETNAM, timestamp
@@ -66,6 +68,31 @@ def future_windows(snapshots, now):
     return selected
 
 
+def saved_m5(snapshots, members, now):
+    """Keep one public ward-only M5 issue available for inspection."""
+    for issue in snapshots:
+        if timestamp(issue["issue_utc"]) > now:
+            continue
+        windows = []
+        for window in issue["windows"]:
+            recorded = window.get("m5_recorded_utc")
+            if not recorded or timestamp(recorded) > now or window["mode"] != "prospective":
+                continue
+            rows, count, areas = aggregate(members, window["points"], "m5_vrain_mm")
+            if not count:
+                continue
+            baseline, coverage, covered = aggregate(members, window["points"], "predicted_mm")
+            windows.append(dict(key=window["lead"], hours=1, mode="prospective", model="LightGBM R",
+                                start_utc=window["start_utc"], end_utc=window["end_utc"],
+                                recorded_utc=window["recorded_utc"], rows=baseline,
+                                stations_with_forecast=coverage, covered_areas=covered,
+                                alternative=dict(model="M5-Vrain", recorded_utc=recorded, rows=rows,
+                                                 stations_with_forecast=count, covered_areas=areas)))
+        if windows:
+            return dict(issue_utc=issue["issue_utc"], windows=windows)
+    return None
+
+
 def build_snapshot(hourly_state, now, boundary_path=WARD_BOUNDARIES):
     data = station_forecasts(False, hourly_state)
     roster = set(data["shared_stations"])
@@ -76,15 +103,23 @@ def build_snapshot(hourly_state, now, boundary_path=WARD_BOUNDARIES):
     hour = now.replace(minute=0, second=0, microsecond=0)
     local_issue = now.astimezone(VIETNAM).replace(hour=19, minute=0, second=0, microsecond=0)
     daily_issue = local_issue.astimezone(timezone.utc)
+    # Before 19:00, include the 24-hour period ending today if a saved
+    # forecast covers it. Once it ends, advance to tonight's first period.
+    daily_start = daily_issue
+    if now < daily_issue and (24, daily_issue) in windows:
+        daily_start -= timedelta(days=1)
     periods = []
     for key, horizon, hours in PERIODS:
         step = timedelta(hours=hours)
-        start = (hour if hours == 1 else daily_issue) + (horizon - 1) * step
+        current_issue = hour if hours == 1 else daily_issue
+        start = (hour if hours == 1 else daily_start) + (horizon - 1) * step
         end = start + step
         _, issue, forecast = windows.get((hours, end), (None, {}, {}))
         rows, coverage, covered = aggregate(members, forecast.get("points", ()), "predicted_mm")
         periods.append(dict(key=key, hours=hours, start_utc=start.isoformat(), end_utc=end.isoformat(),
                             issue_utc=issue.get("issue_utc"), recorded_utc=forecast.get("recorded_utc"),
+                            source_lead=forecast.get("lead"),
+                            fallback=bool(coverage and timestamp(issue["issue_utc"]) < current_issue),
                             mode=forecast.get("mode", "missing"), model="LightGBM R" if hours == 1 else "LightGBM B",
                             scope=len(roster), stations_with_forecast=coverage, covered_areas=covered, rows=rows))
         # Keep the original rows for the six-lead notification contract. Public
@@ -107,7 +142,32 @@ def build_snapshot(hourly_state, now, boundary_path=WARD_BOUNDARIES):
         raise ValueError("No current data to export")
     return dict(schema_version=1, product="pbl6_ward_forecast", captured_utc=now.isoformat(),
                 total_areas=len(members), aggregation="maximum_among_reporting_stations",
-                periods=periods, observed_days=observed_days)
+                periods=periods, observed_days=observed_days, latest_m5=saved_m5(data["snapshots"], members, now))
+
+
+class PublicForecast:
+    """Build current ward periods once a minute for concurrent viewers."""
+
+    def __init__(self, state):
+        self.state = state
+        self.lock = Lock()
+        self.minute = None
+        self.body = None
+
+    def read(self):
+        with self.lock:
+            now = datetime.now(timezone.utc)
+            minute = now.replace(second=0, microsecond=0)
+            if minute != self.minute:
+                try:
+                    snapshot = build_snapshot(self.state / "hourly", now)
+                    self.body = json.dumps(snapshot, ensure_ascii=False, allow_nan=False).encode("utf-8")
+                except (OSError, ValueError, KeyError) as error:
+                    logging.warning("Could not refresh the public forecast (%s)", type(error).__name__)
+                    # The browser still checks the validity of periods from this file.
+                    self.body = (self.state / "public_update" / "pbl6-forecast.json").read_bytes()
+                self.minute = minute
+            return self.body
 
 
 def export_snapshot(state):
@@ -116,4 +176,6 @@ def export_snapshot(state):
     output.mkdir(exist_ok=True)
     write_json(output / "pbl6-forecast.json", snapshot)
     return dict(days=len(snapshot["observed_days"]),
+                fallback=sum(item["fallback"] and item["key"] in ("h1", "h3", "h6", "d1", "d2", "d3")
+                             for item in snapshot["periods"]),
                 periods=sum(bool(item["stations_with_forecast"]) for item in snapshot["periods"]))

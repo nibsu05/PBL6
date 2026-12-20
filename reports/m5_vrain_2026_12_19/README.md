@@ -67,6 +67,21 @@ Chỉ số chính ghi trong giao thức trước khi chạy là chênh lệch RM
 
 Năm 2024, chênh lệch CSI Giờ 1 đạt +0,0110, khoảng 95% khối 14 ngày [+0,0020, +0,0179]. Cả hai năm cho thấy tín hiệu rõ nhất ở Giờ 1. Riêng năm 2025, M4 còn kém M3 ở Giờ 1 khoảng 0,0084 điểm. Kết quả này khuyến khích trao đổi thông tin qua attention trong cụm với E0, chưa chứng minh riêng phân cụm giúp dự báo tốt hơn. Năm seed lặp huấn luyện trên cùng thời tiết nên không tương đương năm năm kiểm chứng độc lập. Chạy `scripts/compare_m5_features.py` để tạo bảng `regional_csi_contrasts.csv` với từng cặp và cả hai ngưỡng.
 
+## So sánh sau khi học lại đủ 40 lượt
+
+Trên cùng 440.035 mẫu năm 2025, mỗi ô ghi CSI ở ngưỡng 5 mm, tiếp theo là RMSE theo mm. CSI càng cao càng tốt, RMSE càng thấp càng tốt.
+
+| Cấu hình | Giờ 1 | Giờ 3 | Giờ 6 |
+|---|---|---|---|
+| LightGBM R | 0,3477 / 2,0823 | 0,2091 / 2,3360 | 0,0836 / 2,4692 |
+| LightGBM SG | 0,3738 / 2,0106 | 0,2328 / 2,3092 | 0,1594 / 2,4461 |
+| M5-E0 | 0,3592 / 2,0852 | 0,2551 / 2,3067 | 0,1740 / 2,4218 |
+| M5-Vrain | 0,3539 / 2,0786 | 0,2415 / 2,3230 | 0,1639 / 2,4483 |
+
+Ở Giờ 3, chênh lệch CSI của M5-Vrain trừ M5-E0 là −0,0136, khoảng 95% theo khối 14 ngày [−0,0208, −0,0043]. Ở Giờ 1 và 6, khoảng còn chứa 0. Vì thế, chưa thể coi ba biến trực tiếp tương đương E0. Việc chạy đủ năm seed chỉ cho biết mức nhạy với khởi tạo trong giao thức này.
+
+Phát lại 179 lượt lưu trước 19/12 bằng chính dữ liệu nhận lúc phát, 9.574/10.024 cặp trạm và giờ có đầu vào hợp lệ. Trong 9.563 cặp đủ nhãn, CSI của M5-Vrain tại ngưỡng 5 mm đạt 0,2593 / 0,1343 / 0,0519, còn R đạt 0,2022 / 0,0893 / 0,0234. RMSE của M5-Vrain thấp hơn R ở Giờ 1 nhưng cao hơn ở Giờ 3 và 6. Đây là phép phát lại. M5-Vrain chỉ xuất hiện ở lớp thử nghiệm với thời điểm ghi riêng khi thực sự chạy kịp hạn. LightGBM R vẫn giữ đủ sáu giờ cho thông báo.
+
 ## Đối chiếu với nhánh ngày
 
 Mục tiêu ngày là ba tổng mưa 24 giờ liên tiếp tính từ 19h. LightGBM B dùng nhóm 26 biến N3, gồm thông tin dự báo GFS đã có trước giờ phát, lịch sử mưa trạm và đặc trưng của trạm. Nhóm dùng GFS gốc làm đối chứng trên bản đồ để người xem thấy tác động của hiệu chỉnh tại trạm. [Báo cáo ngắn hạn](../gfs_short_range_closeout_2026_11_24/KET_LUAN_NGAN_HAN.md) tách riêng kiểm định 2025, hồi cứu 2026 và các giới hạn của phép so. Nếu bổ sung khí tượng cho nhánh giờ, cần huấn luyện lại bằng nguồn có lịch phát và thời điểm nhận kiểm chứng được.

@@ -21,12 +21,13 @@ sys.path.insert(0, str(ROOT))
 
 from demo.station_map_alerts import AdminAlerts
 from demo.station_map_live import read_optional, timestamp
-from demo.station_map_nowcast import HOURLY, ISSUE_DELAY, hourly_index, attach_m5
+from demo.station_map_nowcast import HOURLY, ISSUE_DELAY, hourly_index, attach_m5, recent_hourly
+from demo.station_map_rain_history import COLUMNS, UPDATED_OBSERVATIONS
 from scripts.evaluate_station_nowcast import bilstm_forecasts, rain_tree_forecasts, read_fit
 from scripts.prepare_station_nowcast_replay import to_depth
 from src import station_nowcast as ns, station_nowcast_alerts as alerts
 from src.gfs_window import VRAIN, save_parquet, sha, write_json
-from src.gfs_window_live import fetch_gauge, load_live_sources, parse_live_day
+from src.gfs_window_live import fetch_gauge, load_live_sources, parse_live_day, source_context
 from src.verification import contingency_scores, continuous_scores
 from src.vrain_download import load_session, process_lock
 
@@ -118,6 +119,71 @@ def forecast_values(features, station_index, scaler):
         BiLSTM_R=bilstm_forecasts(ns.PRIVATE, tensors, idx, scaler["roster"], ("R",))["BiLSTM_R"],
         Persistence=np.repeat(x[idx, 0, None], ns.HORIZON, axis=1),
     )
+
+
+def forecast_from_saved_rain(state):
+    """Fill still-future periods using the most recent completed Vrain rows."""
+    now = utcnow()
+    current = hour_at(now)
+    oldest = current - timedelta(hours=1)
+    if any(timestamp(index["issue_utc"]) >= oldest
+           for _, index in recent_hourly(state, now, include_previous=True)):
+        return None
+    histories = sorted((state / "observations").glob("*/retrieval.json"), reverse=True)
+    for manifest in histories:
+        report = read_optional(manifest)
+        if not report or report.get("source") != "Vrain modern":
+            continue
+        received = timestamp(report["refreshed_utc"])
+        latest = timestamp(report["latest_observed_utc"])
+        if not oldest <= latest <= current or received > now:
+            continue
+        archive = manifest.with_name(UPDATED_OBSERVATIONS)
+        if report["sha256"] != sha(archive):
+            continue
+        depths = pd.read_parquet(archive, columns=COLUMNS)
+        break
+    else:
+        return None
+
+    _, scaler = read_fit(ns.PRIVATE)
+    for origin in (latest, latest - timedelta(hours=1)):
+        if origin < oldest or origin != hour_at(origin):
+            return None
+        target = state / "supplemental" / (issue_id(origin) + ".json")
+        if target.is_file():
+            return read_optional(target)
+        clocks = pd.date_range(end=origin, periods=ns.HISTORY, freq="h")
+        recent = depths[depths.period_end_utc.isin(clocks)]
+        matrix = recent.pivot(index="period_end_utc", columns="station_id", values="rain_mm").reindex(clocks)
+        stations, features, indices = model_inputs(matrix, scaler)
+        if stations:
+            break
+    else:
+        return None
+
+    x = np.concatenate(features)
+    idx = np.arange(ns.HISTORY - 1, len(x), ns.HISTORY)
+    values = rain_tree_forecasts(ns.PRIVATE, x, idx, indices)
+    if not np.isfinite(values).all():
+        raise ValueError("Invalid cached-input rainfall prediction")
+    registry, _, _ = source_context()
+    by_id = registry.set_index("canonical_id")
+    roster = [dict(id=sid, name=str(by_id.loc[sid, "modern_name"]), lat=float(by_id.loc[sid, "latitude"]),
+                   lon=float(by_id.loc[sid, "longitude"])) for sid in scaler["train_stations"]]
+    recorded = utcnow()
+    leads = [h for h in ns.LEADS if recorded < origin + timedelta(hours=h - 1)]
+    if not leads:
+        return None
+    # Separate output. Scheduled verification and phone pushes read only issuances.
+    result = dict(schema_version=1, issue_time=origin.isoformat(), recorded_utc=recorded.isoformat(),
+                  valid_until=(origin + timedelta(hours=ns.HORIZON)).isoformat(), leads=leads,
+                  stations=roster, input_sha256=report["sha256"],
+                  by_station={sid: {"forecasts": {"LightGBM_R": to_depth(values[i])}}
+                              for i, sid in enumerate(stations)})
+    target.parent.mkdir(parents=True, exist_ok=True)
+    write_json(target, result)
+    return result
 
 
 def eligible_for_release(origin, received, recorded):

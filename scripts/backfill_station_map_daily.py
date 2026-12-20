@@ -2,6 +2,7 @@
 
 import argparse
 from datetime import date
+from email.utils import parsedate_to_datetime
 import gzip
 import json
 from pathlib import Path
@@ -13,10 +14,10 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.run_gfs_window import predict_frame
-from src.gfs_window import BASE, OLD, read_json, save_parquet, sha, write_json
-from src.gfs_window_live import input_frame, parse_live_day, source_context
+from src.gfs_window import BASE, OLD, VRAIN, read_json, save_parquet, sha, write_json
+from src.gfs_window_live import fetch_gauge, fetch_gfs, input_frame, load_live_sources, parse_live_day, source_context
 from src.gfs_window_runtime import check_live_freeze
-from src.vrain_download import process_lock
+from src.vrain_download import load_session, process_lock
 
 
 def saved_gauges(directory, issue, roster):
@@ -51,33 +52,61 @@ def saved_gfs(directory, issue, stations):
     return fields, {**report, 'sha256': sha(source)}
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--issue-day', type=date.fromisoformat, required=True)
-    parser.add_argument('--gfs-dir', type=Path, required=True)
-    parser.add_argument('--gauge-dir', type=Path, required=True)
-    args = parser.parse_args()
-    issue = pd.Timestamp(args.issue_day, tz='UTC') + pd.Timedelta(hours=12)
+def recover_inputs(issue, cohort, registry, aliases, org, session, work):
+    gfs, gfs_record = fetch_gfs(issue.strftime('%Y%m%d'), cohort, work)
+    for field in gfs_record['messages']:
+        modified = field.get('source_last_modified')
+        if not modified or pd.Timestamp(parsedate_to_datetime(modified)) >= issue:
+            raise ValueError('The archived GFS field has no publication timestamp before the original issue')
+    if len(gfs_record['messages']) != 19:
+        raise ValueError('Expected the original 19 GFS fields')
+    ids = registry.canonical_id.tolist()
+    dates = pd.date_range(end=issue.strftime('%Y-%m-%d'), periods=8).strftime('%Y-%m-%d')
+    gauges, gauge_records = {}, []
+    for day in dates:
+        for channel in ('legacy', 'modern'):
+            payload, record = fetch_gauge(session, org, channel, day, work)
+            gauges[channel, day] = parse_live_day(payload, day, aliases[channel], ids)
+            gauge_records.append(record)
+    return gfs, gfs_record, gauges, gauge_records
+
+
+def compute_supplemental(issue_day, *, gfs_dir=None, gauge_dir=None):
+    issue = pd.Timestamp(issue_day, tz='UTC') + pd.Timedelta(hours=12)
+    now = pd.Timestamp.now(tz='UTC')
+    if not issue < now < issue + pd.Timedelta(days=2):
+        raise ValueError('The original issue must be past and have at least one unstarted forecast period')
     output = BASE / 'live' / 'supplemental'
     output.mkdir(parents=True, exist_ok=True)
     dest = output / issue.strftime('%Y%m%dT%H%M%SZ')
+    official = output.parent / 'issuances' / dest.name / 'issuance.json'
     with process_lock(output / 'compute.lock'):
+        if official.is_file():
+            return None
         if dest.exists():
-            print('Supplemental forecast already exists:', dest)
-            return
+            return read_json(dest / 'computation.json')
         release = check_live_freeze()
-        registry, _, _ = source_context()
         model_ids = pd.read_csv(OLD / 'cohort_private.csv').canonical_id
-        cohort = registry.loc[registry.canonical_id.isin(model_ids)].sort_values('canonical_id').reset_index(drop=True)
-        gfs, gfs_record = saved_gfs(args.gfs_dir, issue, cohort.canonical_id.tolist())
-        gauges, gauge_records = saved_gauges(args.gauge_dir, issue, registry.canonical_id.tolist())
-        retrieved = max(pd.Timestamp(record['retrieved_utc']) for record in gauge_records)
-        frame = input_frame(issue, registry, cohort, gauges, gfs, retrieved)
-        if frame.empty:
-            raise ValueError('No station has seven days of eligible Vrain inputs')
-        predictions, _ = predict_frame(frame)
         with TemporaryDirectory(prefix='.predict-', dir=output) as temporary:
             stage = Path(temporary)
+            if gfs_dir is not None and gauge_dir is not None:
+                registry, _, _ = source_context()
+                cohort = registry.loc[registry.canonical_id.isin(model_ids)].sort_values('canonical_id').reset_index(drop=True)
+                gfs, gfs_record = saved_gfs(gfs_dir, issue, cohort.canonical_id.tolist())
+                gauges, gauge_records = saved_gauges(gauge_dir, issue, registry.canonical_id.tolist())
+                retrieval_mode = 'saved_archive'
+            else:
+                with load_session(VRAIN / 'session.dpapi') as session:
+                    registry, aliases, org = load_live_sources(session)
+                    cohort = registry.loc[registry.canonical_id.isin(model_ids)].sort_values('canonical_id').reset_index(drop=True)
+                    gfs, gfs_record, gauges, gauge_records = recover_inputs(
+                        issue, cohort, registry, aliases, org, session, stage)
+                retrieval_mode = 'archive_retrieved_after_issue'
+            retrieved = max(pd.Timestamp(record['retrieved_utc']) for record in gauge_records)
+            frame = input_frame(issue, registry, cohort, gauges, gfs, retrieved)
+            if frame.empty:
+                raise ValueError('No station has seven days of eligible Vrain inputs')
+            predictions, _ = predict_frame(frame)
             inputs = stage / 'inputs_private.parquet'
             forecast = stage / 'predictions_private.parquet'
             save_parquet(frame, inputs)
@@ -94,14 +123,32 @@ def main():
                             station_count=int(frame.station_id.nunique()), rows=len(frame),
                             horizons=future, input_sha256=sha(inputs), forecast_sha256=sha(forecast),
                             model_freeze_sha256=sha(BASE / 'model_freeze.json'),
+                            retrieval_mode=retrieval_mode,
                             live_source_release_sha256=release, gfs_source=gfs_record,
                             gauge_sources=gauge_records)
             write_json(stage / 'computation.json', manifest)
             if not all(path.resolve().is_relative_to(output.resolve()) for path in (stage, dest)):
                 raise ValueError('Supplemental output escaped its workspace')
             stage.rename(dest)
-    print(f"Computed {future} for {manifest['station_count']} stations at {recorded.isoformat()}")
-    print(dest)
+    return manifest
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--issue-day', type=date.fromisoformat, required=True)
+    parser.add_argument('--gfs-dir', type=Path)
+    parser.add_argument('--gauge-dir', type=Path)
+    parser.add_argument('--recover-archive', action='store_true', help='Retrieve original GFS and historical Vrain now')
+    args = parser.parse_args()
+    if args.recover_archive and (args.gfs_dir or args.gauge_dir):
+        parser.error('Select archived inputs or --recover-archive')
+    if not args.recover_archive and (not args.gfs_dir or not args.gauge_dir):
+        parser.error('Provide both input directories or --recover-archive')
+    result = compute_supplemental(args.issue_day, gfs_dir=args.gfs_dir, gauge_dir=args.gauge_dir)
+    if result:
+        print(f"Computed {result['horizons']} for {result['station_count']} stations at {result['recorded_utc']}")
+    else:
+        print('Official forecast already recorded')
 
 
 if __name__ == '__main__':

@@ -5,7 +5,6 @@ import logging
 from pathlib import Path
 from tempfile import mkdtemp
 from threading import Lock, Thread
-from time import sleep
 
 from demo.station_map_live import VIETNAM, read_optional, timestamp
 from demo.station_map_nowcast import ISSUE_DELAY
@@ -80,9 +79,30 @@ def daily_forecast(state):
 
     now = utcnow()
     local = now.astimezone(VIETNAM)
-    if not START <= local.time() < LAST_ATTEMPT:
-        return "skipped", "Chỉ thu đầu vào 18:40–18:56 để phát lúc 19:00. Giữ lượt đã lưu."
-    return forecast_result(run(state / "daily", "forecast", now))
+    if START <= local.time() < LAST_ATTEMPT:
+        result = run(state / "daily", "forecast", now)
+        status, detail = forecast_result(result)
+        if result["status"] in ("recorded", "already_recorded"):
+            return status, detail
+    else:
+        status, detail = "skipped", "Ngoài khung thu 18:40–18:56 cho lượt ngày mới."
+
+    from scripts.backfill_station_map_daily import compute_supplemental
+    try:
+        fallback = compute_supplemental(local.date() - timedelta(days=1))
+    except PermissionError:
+        return "warning", detail + " Phiên Vrain hiện tại chưa cho lấy lịch sử để tính bù."
+    except (OSError, ValueError, RuntimeError, KeyError) as error:
+        logging.warning("Daily archive recovery failed (%s)", type(error).__name__)
+        return "warning", detail + " Chưa tính bù được từ kho GFS và Vrain. Xem nhật ký trên máy."
+    if fallback is None:
+        return status, detail + " Bản đồ giữ các kỳ còn hiệu lực của lượt đã lưu."
+    issue = timestamp(fallback["issue_utc"]).astimezone(VIETNAM)
+    endings = ", ".join((issue + timedelta(days=h)).strftime("%d/%m") for h in fallback["horizons"])
+    return "warning", (
+        f"Dùng chu kỳ GFS và mưa cắt theo lượt {issue:%H:%M %d/%m}. "
+        f"Bản tính bù cho {fallback['station_count']}/57 trạm ở các kỳ kết thúc {endings}."
+    )
 
 
 def forecast_result(result):
@@ -107,13 +127,6 @@ def forecast_result(result):
     message = MESSAGES.get(reason, "Chưa ghi được dự báo. Xem nhật ký vận hành trên máy.")
     error = result.get("error_type")
     return ("skipped" if status == "skipped" else "failed"), message + (f" ({error})" if error else "")
-
-
-def hourly_window(now):
-    origin = now.replace(minute=0, second=0, microsecond=0)
-    if now >= origin + ISSUE_DELAY - timedelta(minutes=3):
-        origin += timedelta(hours=1)
-    return origin, origin + timedelta(minutes=5)
 
 
 class MapUpdate:
@@ -175,44 +188,59 @@ class MapUpdate:
         from demo.station_map_public_snapshot import export_snapshot
 
         summary = export_snapshot(self.state)
-        return "done", (f"Đã tạo tệp cho {summary['days']} ngày thực đo và {summary['periods']}/9 kỳ dự báo có số. "
-                        "Tệp sẵn sàng tải về để đưa lên ChatGPT Sites.")
+        detail = f"Đã cập nhật bản công khai với {summary['days']} ngày thực đo và {summary['periods']}/9 kỳ có dự báo."
+        if summary["fallback"]:
+            detail += f" {summary['fallback']} kỳ đang hiển thị lấy từ lượt trước."
+        return "done", detail
 
-    def hourly(self, origin, start):
+    def hourly(self):
         from scripts.run_station_nowcast_hourly import issue_id
 
+        now = utcnow()
+        origin = now.replace(minute=0, second=0, microsecond=0)
         folder = self.state / "hourly" / "issuances" / issue_id(origin)
         if (folder / "issuance.json").is_file():
             return "done", "Đã có dự báo cho mốc này."
-        if start > utcnow():
-            self.step("hourly", "waiting", f"Đợi đến {start.astimezone(VIETNAM):%H:%M %d/%m} để lấy đủ mưa.")
-            while (seconds := (start - utcnow()).total_seconds()) > 0:
-                sleep(min(seconds, 15))
-        if utcnow() >= origin + ISSUE_DELAY or utcnow().replace(minute=0, second=0, microsecond=0) != origin:
-            return "skipped", "Đã hết khung phát. Bấm cập nhật lại để chọn mốc hiện tại."
-        self.step("hourly", "running", "Đang thu mưa Vrain và tính dự báo theo giờ cho bản đồ và thông báo.")
+        if now >= origin + ISSUE_DELAY:
+            return "skipped", "Đã hết khung phát của giờ hiện tại. Bản đồ ưu tiên các kỳ còn hiệu lực từ lượt trước."
         from scripts.run_station_nowcast_hourly import run
         return forecast_result(run(self.state / "hourly"))
+
+    def cached_hourly(self):
+        from scripts.run_station_nowcast_hourly import forecast_from_saved_rain
+
+        result = forecast_from_saved_rain(self.state / "hourly")
+        if result is None:
+            return None
+        at = timestamp(result["issue_time"]).astimezone(VIETNAM).strftime("%H:%M %d/%m")
+        return f"LightGBM R tính bù từ mưa đến {at} cho {len(result['by_station'])} trạm và các kỳ chưa bắt đầu."
+
+    def try_cached_hourly(self):
+        try:
+            return self.cached_hourly()
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError) as error:
+            logging.warning("Could not calculate hourly fallback (%s)", type(error).__name__)
+            return None
 
     def run(self):
         try:
             from scripts.run_station_map_daily import LAST_ATTEMPT, START
 
-            # If the 19h collection is open, run it before downloading the historical archive.
             daily_open = START <= utcnow().astimezone(VIETNAM).time() < LAST_ATTEMPT
+            self.attempt("export", "Đang công khai các kỳ dự báo còn hiệu lực.", self.export)
             if daily_open:
-                self.attempt("daily", "Đang thu Vrain, GFS và chạy dự báo 1–3 ngày.", lambda: daily_forecast(self.state))
-            rain = self.attempt("rain", "Đang tải và kiểm tra mưa Vrain.", lambda: refresh_observations(self.state / "hourly"))
+                self.attempt("daily", "Đang kiểm tra nguồn cho lượt 19:00.", lambda: daily_forecast(self.state))
+            hourly = self.attempt("hourly", "Đang kiểm tra nguồn và dự báo cho giờ hiện tại.", self.hourly)
+            if hourly != "done" and (fallback := self.try_cached_hourly()):
+                self.step("hourly", "warning", fallback)
+                self.attempt("export", "Đang công khai các kỳ dự báo tính bù.", self.export)
             if not daily_open:
-                self.attempt("daily", "Đang kiểm tra khung phát 19h.", lambda: daily_forecast(self.state))
-            self.attempt("export", "Đang tổng hợp dữ liệu theo xã/phường.", self.export)
-            if rain == "failed":
-                self.step("hourly", "skipped", "Cần thu Vrain thành công trước khi chạy dự báo giờ.")
-            else:
-                origin, start = hourly_window(utcnow())
-                outcome = self.attempt("hourly", "Đang kiểm tra mốc dự báo giờ.", lambda: self.hourly(origin, start))
-                if outcome in ("done", "warning"):
-                    self.attempt("export", "Đang bổ sung lượt dự báo giờ vào tệp công khai.", self.export)
+                self.attempt("daily", "Đang kiểm tra lượt đã lưu và dữ liệu tính bù từ hôm qua.",
+                             lambda: daily_forecast(self.state))
+            self.attempt("rain", "Đang tải lịch sử mưa Vrain.", lambda: refresh_observations(self.state / "hourly"))
+            if hourly != "done" and (fallback := self.try_cached_hourly()):
+                self.step("hourly", "warning", fallback)
+            self.attempt("export", "Đang ghép lượt mới với thực đo đã cập nhật.", self.export)
         except Exception as error:
             logging.warning("Manual update stopped (%s)", type(error).__name__)
         finally:

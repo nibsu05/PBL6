@@ -84,7 +84,7 @@ def combine_forecasts(daily, hourly, authenticated):
             points = []
             mode = "missing"
             recorded = None
-            if hours == 1 and h is not None:
+            if hours == 1 and h is not None and (h.get("available_leads") is None or n in h["available_leads"]):
                 for sid, sample in h["by_station"].items():
                     if sid not in hourly_stations:
                         raise ValueError("Hourly point is outside its roster")

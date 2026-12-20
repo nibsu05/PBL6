@@ -1,6 +1,41 @@
 "use strict";
 
 (() => {
+  const tabs = [...document.querySelectorAll(".dashboard-tabs [role=tab]")];
+  const compactMenu = window.matchMedia("(max-width: 720px)");
+  const setMenuOrientation = () => tabs[0].parentElement.setAttribute(
+    "aria-orientation", compactMenu.matches ? "horizontal" : "vertical");
+  setMenuOrientation();
+  compactMenu.addEventListener("change", setMenuOrientation);
+  function openPanel(id) {
+    const active = tabs.find((tab) => tab.getAttribute("aria-controls") === id) ?? tabs[0];
+    for (const tab of tabs) {
+      const selected = tab === active;
+      tab.setAttribute("aria-selected", String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+      document.getElementById(tab.getAttribute("aria-controls")).hidden = !selected;
+    }
+    return active;
+  }
+  const syncTab = () => openPanel(location.hash.slice(1) === "admin-inbox" ? "su-co" : location.hash.slice(1));
+  syncTab();
+  window.addEventListener("hashchange", syncTab);
+  for (const [index, tab] of tabs.entries()) {
+    const select = (next) => {
+      const id = next.getAttribute("aria-controls");
+      history.replaceState(null, "", "#" + id);
+      openPanel(id).focus({preventScroll: true});
+    };
+    tab.addEventListener("click", () => select(tab));
+    tab.addEventListener("keydown", (event) => {
+      const {key} = event;
+      if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(key)) return;
+      event.preventDefault();
+      const next = key === "Home" ? 0 : key === "End" ? tabs.length - 1 :
+        (index + (["ArrowRight", "ArrowDown"].includes(key) ? 1 : -1) + tabs.length) % tabs.length;
+      select(tabs[next]);
+    });
+  }
   const {api, send} = window.PBL6Portal;
   const get = (id) => document.getElementById(id);
   const dayButtons = [...document.querySelectorAll("[data-check-day]")];
