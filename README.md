@@ -17,7 +17,7 @@ Dataset (Google Drive): **[Link](https://drive.google.com/drive/folders/1pWcy6DE
 | **Câu hỏi** | 1, 3 và 6 giờ tới trạm này mưa bao nhiêu mm? | Ngày mai, ngày kia và ngày thứ ba trạm này mưa bao nhiêu mm? |
 | **Phát dự báo** | Mỗi giờ | Mỗi ngày lúc 19:00 |
 | **Đầu vào** | Mưa vừa đo tại trạm và các trạm lân cận | Dự báo thời tiết GFS (NOAA), mưa đã đo, vị trí và địa hình |
-| **Mô hình** | Bi-LSTM theo cụm trạm + attention (M5); LightGBM R chạy trên web | LightGBM hiệu chỉnh GFS (phương án B) |
+| **Mô hình** | M5-Vrain theo cụm trạm và LightGBM R trên web | LightGBM hiệu chỉnh GFS (phương án B) |
 | **So với** | Giữ nguyên mưa vừa đo, Bi-GRU, Bi-LSTM chung | GFS gốc, MOS (hồi quy thống kê), GRU |
 
 **Website** hiển thị bản đồ mưa theo xã/phường, lịch dự báo theo giờ và theo ngày, chi tiết tại từng trạm. Ngoài ra có thể cài được lên điện thoại như một ứng dụng và gửi thông báo khi sắp có mưa hoặc mưa lớn tại địa điểm cụ thể mong muốn. Trang quản trị cho thành viên theo dõi nguồn dữ liệu, đối chiếu dự báo với thực đo và gửi cảnh báo theo xã/phường.
@@ -70,7 +70,7 @@ Mở **https://www.dut2315-dubaoluongmua.click/**.
 
 - Bấm **Lịch dự báo** ở góc dưới để chọn Giờ 1, 3, 6 hoặc Ngày mai, Ngày kia.
 - Bấm vào một xã/phường để xem lượng mưa dự kiến. **Nơi có mưa** liệt kê các khu vực có mưa.
-- Nút **Bi-LSTM M5** chuyển sang mô hình cực ngắn thử nghiệm.
+- Trong lịch dự báo, chọn **M5-Vrain** hoặc **LightGBM R** khi có dữ liệu cho kỳ đang xem.
 - Trên điện thoại, chọn "Thêm vào màn hình chính" để cài như ứng dụng và bật thông báo mưa.
 
 ### 2. Đọc kết quả nghiên cứu
@@ -93,11 +93,32 @@ cd PBL6
 python short_range/summarize.py
 ```
 
-Muốn huấn luyện lại mô hình thì cài thư viện bằng `pip install -r requirements.txt` và tải dataset ở trên.
+Để huấn luyện lại, xem hướng dẫn và đầu vào của từng thí nghiệm trong [nowcast](nowcast/README.md) và [short_range](short_range/README.md). Khi chạy web, có thể dùng các mô hình nhóm đã huấn luyện.
 
-### 4. Chạy website trên máy
+### 4. Chạy website trên máy cá nhân
 
-Website cần gói dữ liệu phát lại `PBL6_WEB_DATA.zip` mà nhóm chia sẻ riêng, vì gói này có tọa độ trạm. Làm theo [hướng dẫn chạy bản phát lại](demo/station_map/README.md#chạy-bản-phát-lại-trên-máy-khác), rồi mở `http://127.0.0.1:8766/`.
+Chọn cách cài theo mục đích. Hai tệp Parquet trên Drive phục vụ nghiên cứu. Để mở web hoặc dự báo mới, cần thêm các gói riêng của nhóm.
+
+| Mục đích | Cần chuẩn bị | Kết quả |
+|---|---|---|
+| [Mở bản phát lại](demo/station_map/README.md#phat-lai) | Python 3.12 và `PBL6_WEB_DATA.zip` | Xem bản đồ, đổi mốc giờ/ngày và đối chiếu một trận mưa đã lưu |
+| [Chạy dự báo trên máy riêng](demo/station_map/README.md#van-hanh) | Windows, cả hai gói `PBL6_WEB_DATA.zip` và `PBL6_WEB_LIVE.zip`, tài khoản Vrain có quyền đọc trạm Đà Nẵng | Thu dữ liệu, chạy mô hình đã huấn luyện và lưu từng lượt dự báo mới |
+| [Cập nhật định kỳ](demo/station_map/README.md#lich-chay) | Cài thêm hai tác vụ Windows sau khi kiểm tra nguồn | Chạy theo giờ, theo ngày và đối chiếu với thực đo khi đủ dữ liệu |
+
+**Luồng dữ liệu trên máy vận hành**
+
+```text
+Vrain → kiểm tra số đo theo giờ ┬→ 13 giờ gần nhất theo cụm → M5-Vrain → Giờ 1, 3, 6
+                               └→ 24 giờ ở từng trạm     → LightGBM R → 6 hạn giờ
+Vrain 7 ngày + GFS + địa hình   → LightGBM B → 3 kỳ mưa 24 giờ tính từ 19:00
+
+Các lượt dự báo → lưu trên máy → máy chủ Python → bản đồ theo xã/phường
+Mưa đo sau đó   → đối chiếu theo trạm và thời gian → trang quản trị
+```
+
+**Mở máy chủ web chỉ bật giao diện và API.** Tác vụ thu dữ liệu và dự báo chạy riêng. Máy cần bật, có mạng, không ngủ và đang đăng nhập Windows. Nếu chỉ có gói phát lại, hãy [mở trận mưa ngày 07/10/2026](http://127.0.0.1:8766/?issue=heavy_observed&lead=h1) sau khi khởi động máy chủ. Trang hiện tại có thể trống khi chưa có lượt mới.
+
+Nhóm chia sẻ gói cài đặt qua kênh riêng vì có tọa độ trạm và trọng số mô hình. [Hướng dẫn cho người chuẩn bị gói](demo/station_map/README.md#dong-goi) giải thích cách tạo lại từ máy vận hành. Mỗi người tự thiết lập phiên Vrain và tài khoản quản trị trên máy của mình. Chạy nội bộ không cần tên miền hay Cloudflare.
 
 ## Cấu trúc thư mục
 
