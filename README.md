@@ -123,5 +123,3 @@ Dữ liệu gốc, mô hình đã huấn luyện, dự báo từng lượt và t
 - **GFS** (NOAA): dự báo thời tiết số, chu kỳ 00 UTC, dùng cho nhánh ngắn hạn.
 - **ERA5** (Copernicus): khí tượng tái phân tích theo giờ, dùng trong thí nghiệm hồi cứu của nhánh cực ngắn.
 - **Ranh giới xã/phường**: tinhthanhpho.com, giấy phép CC BY 4.0.
-
-Thành viên sửa website: tạo nhánh riêng từ `web/local` và gửi pull request về `web/local` để kiểm tra trước khi đưa lên máy chạy demo. Xem [cách vận hành qua tên miền](demo/station_map/REMOTE.md).
