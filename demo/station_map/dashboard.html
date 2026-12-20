@@ -92,7 +92,7 @@
     <section id="push-admin" class="dashboard-section" aria-labelledby="push-title">
       <div class="section-top">
         <div>
-          <h2 id="push-title">Cảnh báo mưa thủ công</h2>
+          <h2 id="push-title">Thông báo dự báo mưa</h2>
           <p>Gửi đến thiết bị đã bật thông báo và chọn khu vực này làm nơi ở hoặc báo vị trí tại đây trong 6 giờ qua.</p>
         </div>
       </div>
@@ -103,6 +103,15 @@
             <legend>Mức cảnh báo</legend>
             <label><input name="push-level" type="radio" value="rain" checked> Có mưa</label>
             <label><input name="push-level" type="radio" value="heavy"> Mưa lớn</label>
+          </fieldset>
+          <fieldset class="push-period">
+            <legend>Thời điểm dự báo mưa <small>giờ Việt Nam</small></legend>
+            <label for="push-forecast-date">Ngày
+              <input id="push-forecast-date" name="forecast-date" type="date" required>
+            </label>
+            <label for="push-forecast-time">Giờ
+              <input id="push-forecast-time" name="forecast-time" type="time" required>
+            </label>
           </fieldset>
           <label for="push-ward-search">Xã, phường nhận cảnh báo</label>
           <input id="push-ward-search" type="search" autocomplete="off" placeholder="Tìm xã, phường">

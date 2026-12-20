@@ -229,6 +229,11 @@
 }
 .push-levels input, .push-ward-option input { width: 17px; height: 17px; accent-color: #176473; flex: none; }
 .push-levels label:has(input:checked) { border-color: #32808b; background: #e7f3f4; }
+.push-period { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 2px 0 0; padding: 0; border: 0; }
+.push-period legend { font-size: 14px; font-weight: 700; }
+.push-period legend small { font-weight: 450; color: var(--muted); margin-left: 6px; }
+.push-period label { display: grid; gap: 4px; flex: 0 1 170px; min-width: 125px; }
+.push-period input { min-width: 0; padding: 7px 8px; border: 1px solid #bcccda; border-radius: 7px; font: inherit; }
 .push-ward-list {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 6px;
   max-height: 280px; overflow: auto; padding: 8px; background: #edf4f6; border-radius: 9px;

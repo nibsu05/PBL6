@@ -30,6 +30,7 @@ data/raw_data/*.csv
 data/raw_data/*.txt
 data/operational/
 PBL6_WEB_DATA*.zip
+PBL6_WEB_LIVE*.zip
 .venv-web/
 # Dữ liệu trạm, dự báo lưu trữ và trích xuất Earth Engine (tái tạo bằng scripts/)
 data/raw_data/gsod/

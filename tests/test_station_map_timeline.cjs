@@ -59,6 +59,21 @@ test("hourly slots use exact upcoming hours and the newest actual forecast", () 
   strictEqual(carried.window.start_utc, slots[0].window.start_utc);
 });
 
+test("the current M5 and R pair takes precedence over an older hourly lead only for its exact slot", () => {
+  const now = Date.parse("2026-11-25T03:35:00Z");
+  const older = issue("2026-11-25T00:00:00Z", "prospective", 1);
+  const current = issue("2026-11-25T03:00:00Z", "supplemental", 1);
+  for (const w of current.windows) w.recorded_utc = "2026-11-25T03:20:00Z";
+  const third = current.windows[2];
+  third.lead = "h3";
+  third.m5_recorded_utc = "2026-11-25T03:22:00Z";
+  const slots = upcoming([older, current], now);
+  strictEqual(slots[0].issue, older);
+  strictEqual(slots[1].issue, older);
+  strictEqual(slots[2].issue, current);
+  strictEqual(upcoming([older, current], now + HOUR)[1].issue, older);
+});
+
 test("seven past days exclude the current day and prefer Vrain totals", () => {
   const now = Date.parse("2026-11-24T23:35:00Z");
   const saved = issue("2026-11-23T12:00:00Z", "prospective");

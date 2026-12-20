@@ -23,7 +23,7 @@ window.PBL6Timeline = (() => {
       if (issued > now) continue;
       for (const window of issue.windows) {
         const end = Date.parse(window.end_utc);
-        const priority = {prospective: 2, supplemental: 1, historical_replay: 0}[window.mode];
+        let priority = {prospective: 2, supplemental: 1, historical_replay: 0}[window.mode];
         const allowed = future ? priority > 0 && end > now : priority >= 0 && end <= now;
         if (!allowed) continue;
         if (window.recorded_utc && Date.parse(window.recorded_utc) > now) continue;
@@ -31,6 +31,8 @@ window.PBL6Timeline = (() => {
           const computed = Date.parse(window.recorded_utc);
           if (!(issued < computed && computed <= now && computed < Date.parse(window.start_utc))) continue;
         }
+        if (future && window.hours === 1 && issued === Math.floor(now / HOUR) * HOUR &&
+            window.m5_recorded_utc && ["h3", "h6"].includes(window.lead)) priority += 1;
         const key = result[window.hours];
         const prior = key.get(end);
         if (!prior || priority > prior.priority || (priority === prior.priority && issued > prior.issued)) {

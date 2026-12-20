@@ -121,6 +121,45 @@ def forecast_values(features, station_index, scaler):
     )
 
 
+def evaluated_m5():
+    from scripts.predict_m5_vrain import MODEL_DIR, Predictor
+
+    enabled = read_optional(MODEL_DIR.parent / "enabled.json")
+    if not enabled:
+        return None
+    evaluation = read_optional(MODEL_DIR.parent / "evaluated.json")
+    if (not evaluation or enabled["bundle"] != evaluation["bundle"]
+            or sha(MODEL_DIR / "manifest.json") != evaluation["bundle"]
+            or sha(ROOT / "scripts/predict_m5_vrain.py") != evaluation["forecast_code"]):
+        raise ValueError("M5-Vrain release differs from the evaluated version")
+    return Predictor()
+
+
+def supplement_m5(target, result, matrix, origin, source_hash):
+    """Add only unstarted windows. Preserve the original LightGBM values and timestamp."""
+    if (not result or result.get("m5") or result.get("input_sha256") != source_hash
+            or result.get("issue_time") != origin.isoformat()):
+        return result
+    try:
+        model = evaluated_m5()
+        if model is None:
+            return result
+        predicted = model.predict(matrix, origin)
+        recorded = utcnow()
+        keep = [(i, h) for i, h in enumerate(predicted["leads"])
+                if h in result["leads"] and recorded < origin + timedelta(hours=h - 1)]
+        if not keep or not predicted["by_station"]:
+            return result
+        m5 = dict(recorded_utc=recorded.isoformat(), input_sha256=source_hash, version=predicted["version"],
+                  missing_clusters=predicted["missing_clusters"], leads=[h for _, h in keep],
+                  by_station={sid: [values[i] for i, _ in keep] for sid, values in predicted["by_station"].items()})
+        result = dict(result, m5=m5)
+        write_json(target, result)
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError) as error:
+        logging.warning("Could not add supplemental M5-Vrain (%s)", type(error).__name__)
+    return result
+
+
 def forecast_from_saved_rain(state):
     """Fill still-future periods using the most recent completed Vrain rows."""
     now = utcnow()
@@ -151,11 +190,11 @@ def forecast_from_saved_rain(state):
         if origin < oldest or origin != hour_at(origin):
             return None
         target = state / "supplemental" / (issue_id(origin) + ".json")
-        if target.is_file():
-            return read_optional(target)
         clocks = pd.date_range(end=origin, periods=ns.HISTORY, freq="h")
         recent = depths[depths.period_end_utc.isin(clocks)]
         matrix = recent.pivot(index="period_end_utc", columns="station_id", values="rain_mm").reindex(clocks)
+        if target.is_file():
+            return supplement_m5(target, read_optional(target), matrix, origin, report["sha256"])
         stations, features, indices = model_inputs(matrix, scaler)
         if stations:
             break
@@ -175,7 +214,7 @@ def forecast_from_saved_rain(state):
     leads = [h for h in ns.LEADS if recorded < origin + timedelta(hours=h - 1)]
     if not leads:
         return None
-    # Separate output. Scheduled verification and phone pushes read only issuances.
+    # Supplemental windows stay out of the scheduled verification archive.
     result = dict(schema_version=1, issue_time=origin.isoformat(), recorded_utc=recorded.isoformat(),
                   valid_until=(origin + timedelta(hours=ns.HORIZON)).isoformat(), leads=leads,
                   stations=roster, input_sha256=report["sha256"],
@@ -183,7 +222,7 @@ def forecast_from_saved_rain(state):
                               for i, sid in enumerate(stations)})
     target.parent.mkdir(parents=True, exist_ok=True)
     write_json(target, result)
-    return result
+    return supplement_m5(target, result, matrix, origin, report["sha256"])
 
 
 def eligible_for_release(origin, received, recorded):
@@ -209,10 +248,7 @@ def alert_research(stations, features, indices, forecasts):
 def record_m5(state, origin):
     # Opt in only after offline checks. Retain the original six R leads for push
     # and comparisons. A partial cluster must not receive zeros or R as M5.
-    from scripts.predict_m5_vrain import MODEL_DIR, Predictor, snapshot
-    enabled = read_optional(MODEL_DIR.parent / "enabled.json")
-    if not enabled:
-        return None
+    from scripts.predict_m5_vrain import snapshot
     folder = state / "issuances" / issue_id(origin)
     target = state / "m5_vrain" / (folder.name + ".json")
     if target.exists():
@@ -220,13 +256,11 @@ def record_m5(state, origin):
     now = utcnow()
     if not origin <= now < origin + ISSUE_DELAY or not hourly_index(folder, now):
         return dict(status="skipped", reason="outside_window_or_no_inputs")
-    evaluation = read_optional(MODEL_DIR.parent / "evaluated.json")
-    if (not evaluation or enabled["bundle"] != evaluation["bundle"]
-            or sha(MODEL_DIR / "manifest.json") != evaluation["bundle"]
-            or sha(ROOT / "scripts/predict_m5_vrain.py") != evaluation["forecast_code"]):
-        raise ValueError("M5-Vrain release differs from the evaluated version")
+    model = evaluated_m5()
+    if model is None:
+        return None
     index, window = snapshot(folder)
-    result = Predictor().predict(window, origin)
+    result = model.predict(window, origin)
     recorded = utcnow()
     if recorded >= origin + ISSUE_DELAY:
         return dict(status="skipped", reason="late_prediction")
@@ -277,7 +311,10 @@ def record_forecast(state, folder, source, origin, probe):
     predictions = folder / "forecast_private.json"
     inputs = folder / "inputs_private.parquet"
     write_json(predictions, data)
-    frame = window[stations].rename_axis(index="period_end_utc", columns="station_id").stack().rename("rain_mm")
+    # Keep valid observations even if a gap in hours 14–24 excludes a station
+    # from LightGBM R. M5 needs only the latest 13 observations in its cluster.
+    frame = (window.reindex(columns=scaler["train_stations"]).rename_axis(index="period_end_utc", columns="station_id")
+             .stack().dropna().rename("rain_mm"))
     save_parquet(frame.reset_index(), inputs)
     recorded = utcnow()
     received = [timestamp(record["retrieved_utc"]) for record in records]
@@ -347,10 +384,11 @@ def verify_due(state, source, now):
             continue
         hours = pd.date_range(start=origin + timedelta(hours=1), periods=ns.HORIZON, freq="h")
         truth, records = source.matrix(hours)
+        baseline = list(data["by_station"])
+        m5_time = attach_m5(folder, index, data["by_station"], now, {s["id"] for s in data["stations"]})
         truth = truth.reindex(columns=list(data["by_station"]))
         if not truth.notna().any(axis=1).all():
             continue
-        m5_time = attach_m5(folder, index, data["by_station"], now)
         write_json(result, dict(
             issue_utc=origin.isoformat(), verified_utc=utcnow().isoformat(),
             **({"m5_recorded_utc": m5_time} if m5_time else {}),
@@ -358,7 +396,7 @@ def verify_due(state, source, now):
             source_folder=source.folder.relative_to(state).as_posix(),
             by_station={sid: to_depth(truth[sid]) for sid in truth},
             observed_cells=int(truth.notna().sum().sum()),
-            alert_research=score_alerts(truth, data.get("alert_research")),
+            alert_research=score_alerts(truth[baseline], data.get("alert_research")),
             metrics=score_forecast(truth, data["by_station"])))
         checked += 1
     return checked

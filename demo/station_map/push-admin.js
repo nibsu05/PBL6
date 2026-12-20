@@ -16,9 +16,24 @@
     unknown_ward: "Hãy chọn xã hoặc phường trong danh sách.",
     no_recipients: "Chưa có thiết bị bật thông báo trong khu vực đã chọn.",
     push_unavailable: "Máy chủ chưa bật thông báo đẩy.",
+    invalid_forecast_time: "Hãy chọn ngày và giờ dự báo còn ở phía trước theo giờ Việt Nam.",
   };
   let sending = false;
   let wards = [];
+
+  const localFields = new Intl.DateTimeFormat("vi-VN", {
+    timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  });
+  function forecastFields(ms) {
+    const parts = Object.fromEntries(localFields.formatToParts(ms).map(({type, value}) => [type, value]));
+    return {date: [parts.year, parts.month, parts.day].join("-"), time: parts.hour + ":" + parts.minute};
+  }
+
+  const nextHour = forecastFields((Math.floor(Date.now() / 3600000) + 1) * 3600000);
+  get("push-forecast-date").min = forecastFields(Date.now()).date;
+  get("push-forecast-date").value = nextHour.date;
+  get("push-forecast-time").value = nextHour.time;
 
   function add(parent, tag, text, className) {
     const node = document.createElement(tag);
@@ -123,26 +138,29 @@
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (sending || !selected.size) return;
-    const level = new FormData(form).get("push-level");
+    const fields = new FormData(form);
+    const level = fields.get("push-level");
+    const forecastAt = fields.get("forecast-date") + "T" + fields.get("forecast-time") + "+07:00";
+    const payload = {level, forecast_at: forecastAt, wards: [...selected]};
     const chosen = [...selected];
     const feedback = get("push-feedback");
     sending = true;
     renderWards();
     feedback.textContent = "Đang đếm thiết bị đủ điều kiện…";
     try {
-      const {recipients} = await request({level, wards: chosen, preview: true});
+      const {recipients, forecast_label} = await request({...payload, preview: true});
       if (!recipients) {
         feedback.textContent = errors.no_recipients;
         return;
       }
-      const label = level === "heavy" ? "Mưa lớn" : "Có mưa";
+      const label = level === "heavy" ? "Thông báo mưa lớn" : "Thông báo có mưa";
       const areas = chosen.map((code) => names.get(code)).join(", ");
-      if (!window.confirm(`Gửi cảnh báo “${label}” tới ${recipients} thiết bị tại ${areas}?`)) {
+      if (!window.confirm(`${label}\n${areas}, khoảng ${forecast_label}.\n\nGửi ngay tới ${recipients} thiết bị?`)) {
         feedback.textContent = "Đã hủy gửi.";
         return;
       }
-      const sent = await request({level, wards: chosen});
-      feedback.textContent = `Đang gửi cảnh báo tới ${sent.recipients} thiết bị.`;
+      const sent = await request(payload);
+      feedback.textContent = `Đang gửi dự báo tới ${sent.recipients} thiết bị.`;
       selected.clear();
       window.setTimeout(refresh, 1400);
     } catch (error) {

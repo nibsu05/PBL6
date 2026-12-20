@@ -7,11 +7,27 @@ import unittest
 from unittest.mock import patch
 
 from demo.station_map_public_snapshot import aggregate, build_snapshot, future_windows
-from demo.station_map_nowcast import attach_m5, live_hourly
+from demo.station_map_nowcast import attach_m5, live_hourly, m5_station_ids
 from demo.station_map_update import MapUpdate, daily_forecast
 
 
 class ManualUpdateTests(unittest.TestCase):
+    def test_shared_m5_roster_comes_from_enabled_model(self):
+        from hashlib import sha256
+
+        with TemporaryDirectory() as d:
+            release = Path(d)
+            (release / "bundle").mkdir()
+            manifest = release / "bundle/manifest.json"
+            ids = [f"ST{n:03d}" for n in range(1, 57)]
+            bundle = {"name": "M5-Vrain", "groups": {"C1": {"stations": ids}}}
+            source = json.dumps(bundle).encode()
+            manifest.write_bytes(source)
+            (release / "enabled.json").write_text(json.dumps({"bundle": sha256(source).hexdigest()}))
+            self.assertEqual(m5_station_ids(release), set(ids))
+            manifest.write_bytes(source + b" ")
+            self.assertFalse(m5_station_ids(release))
+
     def test_daily_update_outside_the_collection_window_recovers_yesterdays_future_periods(self):
         origin = datetime(2026, 12, 19, 12, tzinfo=timezone.utc)
         now = origin + timedelta(hours=16)
@@ -48,6 +64,11 @@ class ManualUpdateTests(unittest.TestCase):
             self.assertEqual(attach_m5(folder,index,rows,now), at(7))
             self.assertEqual(rows["A"]["forecasts"]["M5_Vrain"],[0,None,3,None,None,6])
             self.assertNotIn("M5_Vrain",rows["B"]["forecasts"])
+            m5_only = {"B": {"forecasts": {"LightGBM_R": [1] * 6}}}
+            self.assertIsNone(attach_m5(folder, index, m5_only, now, {"B"}))
+            self.assertEqual(attach_m5(folder, index, m5_only, now, {"A", "B"}), at(7))
+            self.assertEqual(m5_only["A"]["forecasts"], {"M5_Vrain": [0, None, 3, None, None, 6]})
+            self.assertEqual(m5_only["B"]["forecasts"], {"LightGBM_R": [1] * 6})
 
     def test_public_comparisons_preserve_the_notification_feed(self):
         origin = datetime(2026, 12, 19, 12, tzinfo=timezone.utc)
@@ -176,6 +197,20 @@ class ManualUpdateTests(unittest.TestCase):
             self.assertEqual([p["mode"] for p in later[6:]], ["prospective", "prospective", "missing"])
             self.assertEqual(later[6]["source_lead"], "d2")
 
+    def test_current_m5_pair_preferred_for_display_only_at_the_original_lead(self):
+        origin = datetime(2026, 12, 20, 3, tzinfo=timezone.utc)
+        at = lambda minute: (origin + timedelta(minutes=minute)).isoformat()
+        now = origin + timedelta(minutes=40)
+        period = dict(hours=1, start_utc=at(120), end_utc=at(180))
+        old = dict(issue_utc=at(-180), windows=[
+            dict(period, lead="h6", mode="prospective", recorded_utc=at(-173))])
+        new = dict(issue_utc=at(0), windows=[
+            dict(period, lead="h3", mode="supplemental", recorded_utc=at(30), m5_recorded_utc=at(32))])
+        key = (1, origin + timedelta(hours=3))
+        self.assertIs(future_windows([old, new], now)[key][1], new)
+        self.assertIs(future_windows([old, new], now, prefer_current_m5=False)[key][1], old)
+        self.assertIs(future_windows([old, new], now + timedelta(hours=1))[key][1], old)
+
     def test_cached_hourly_output_is_supplemental_and_preserves_only_future_leads(self):
         origin = datetime(2026, 12, 20, 3, tzinfo=timezone.utc)
         recorded = origin + timedelta(hours=1, minutes=3)
@@ -195,6 +230,48 @@ class ManualUpdateTests(unittest.TestCase):
             self.assertFalse((path / "issuances").exists())
             target.write_text(json.dumps(dict(sample, leads=[2, 3, 4, 5, 6])))
             self.assertFalse(live_hourly(path, False, recorded + timedelta(minutes=1))["issues"])
+
+    def test_supplemental_m5_respects_its_own_timestamp_and_keeps_r_independent(self):
+        from scripts.run_station_nowcast_hourly import supplement_m5
+        from demo.station_map_forecast import combine_forecasts
+
+        origin = datetime(2026, 12, 20, 3, tzinfo=timezone.utc)
+        at = lambda minute: (origin + timedelta(minutes=minute)).isoformat()
+        sample = dict(schema_version=1, issue_time=at(0), recorded_utc=at(20), valid_until=at(360),
+                      leads=[2, 3, 4, 5, 6], input_sha256="data",
+                      stations=[dict(id=sid, name=sid, lat=15, lon=108) for sid in ("A", "B")],
+                      by_station={"A": {"forecasts": {"LightGBM_R": [0, 1, 2, 3, 4, 5]}}})
+        with (TemporaryDirectory() as d,
+              patch("scripts.run_station_nowcast_hourly.evaluated_m5") as model,
+              patch("scripts.run_station_nowcast_hourly.utcnow", return_value=origin + timedelta(minutes=26))):
+            state = Path(d)
+            (state / "display.json").write_text('{"enabled":true}')
+            target = state / "supplemental" / "20261220T030000Z.json"
+            target.parent.mkdir()
+            target.write_text(json.dumps(sample))
+            model.return_value.predict.return_value = dict(version="test", by_station={"B": [1, 3, 6]},
+                                                          missing_clusters=[], leads=[1, 3, 6])
+            self.assertEqual(supplement_m5(target, sample, None, origin, "other"), sample)
+            model.assert_not_called()
+            updated = supplement_m5(target, sample, None, origin, "data")
+            self.assertEqual(updated["m5"]["leads"], [3, 6])
+            self.assertEqual(updated["m5"]["by_station"], {"B": [3, 6]})
+            self.assertEqual(updated["recorded_utc"], at(20))
+            before = live_hourly(state, False, origin + timedelta(minutes=25))["issues"][0]
+            self.assertEqual(before["by_station"], sample["by_station"])
+            now = origin + timedelta(minutes=29)
+            live = live_hourly(state, False, now)
+            windows = combine_forecasts({"stations": [], "snapshots": []}, live, False)["snapshots"][0]["windows"]
+            self.assertEqual(windows[0]["mode"], "missing")
+            self.assertEqual(windows[2]["mode"], "supplemental")
+            self.assertEqual(windows[2]["m5_recorded_utc"], at(26))
+            self.assertEqual(windows[2]["points"][0]["predicted_mm"], 2)
+            self.assertIsNone(windows[2]["points"][1]["predicted_mm"])
+            self.assertEqual(windows[2]["points"][1]["m5_vrain_mm"], 3)
+            self.assertFalse((state / "issuances").exists())
+            updated["m5"]["input_sha256"] = "wrong"
+            target.write_text(json.dumps(updated))
+            self.assertEqual(live_hourly(state, False, now)["issues"][0]["by_station"], sample["by_station"])
 
 
 if __name__ == "__main__":

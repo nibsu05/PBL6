@@ -74,18 +74,20 @@ class PlanTests(unittest.TestCase):
     def test_daily_alert_uses_the_chosen_level(self):
         data = snapshot(day={"A": 30.4, "B": 12.0})
         alert, = plan_alerts(data, record(), NAMES, NOON)
-        self.assertEqual(alert["title"], "Mưa khá to ở Phường An")
-        self.assertIn("khoảng 30 mm từ 19h 18/12 đến 19h 19/12 tại nơi bạn sống", alert["body"])
+        self.assertEqual(alert["title"], "Thông báo mưa lớn")
+        self.assertEqual(alert["body"], "Phường An, từ 19:00 18/12 đến 19:00 19/12. Dự báo khoảng 30 mm.")
         self.assertEqual(alert["url"], "/?lead=d1")
         self.assertEqual(plan_alerts(data, record(home="B"), NAMES, NOON), [])
-        self.assertEqual(len(plan_alerts(data, record(home="B", level="moderate"), NAMES, NOON)), 1)
+        light, = plan_alerts(data, record(home="B", level="moderate"), NAMES, NOON)
+        self.assertEqual(light["title"], "Thông báo có mưa")
+        self.assertTrue(light["body"].startswith("Xã Bình, "))
 
     def test_current_ward_is_added_only_while_recent(self):
         data = snapshot(day={"A": 40.0, "B": 60.0})
         recent = record(here="B", here_utc=(NOON - timedelta(hours=2)).isoformat())
         alerts = plan_alerts(data, recent, NAMES, NOON)
         self.assertEqual([alert["tag"] for alert in alerts], ["daily-home", "daily-here"])
-        self.assertIn("nơi bạn đang ở", alerts[1]["body"])
+        self.assertTrue(alerts[1]["body"].startswith("Xã Bình, "))
         stale = record(here="B", here_utc=(NOON - timedelta(hours=30)).isoformat())
         self.assertEqual(len(plan_alerts(data, stale, NAMES, NOON)), 1)
         same = record(here="A", here_utc=NOON.isoformat())
@@ -94,10 +96,17 @@ class PlanTests(unittest.TestCase):
     def test_hourly_alert_names_the_first_wet_hour_and_the_peak(self):
         data = snapshot(hours=[{"A": 0.2}, {"A": 6.0}, {"A": 11.5}, {"A": None}, {"A": 1.0}, {"A": 0.0}])
         alert, = plan_alerts(data, record(daily=0), NAMES, NOON)
-        self.assertEqual(alert["title"], "Sắp mưa to ở Phường An")
-        self.assertIn("6,0 mm trong giờ 13–14h, cao nhất 11,5 mm/giờ", alert["body"])
+        self.assertEqual(alert["title"], "Thông báo mưa lớn")
+        self.assertIn("Phường An, 13:00–14:00 ngày 18/12. Dự báo khoảng 6,0 mm", alert["body"])
+        self.assertIn("11,5 mm/giờ", alert["body"])
         self.assertEqual(alert["url"], "/?lead=h2")
         self.assertEqual(plan_alerts(data, record(hourly=0), NAMES, NOON), [])
+
+    def test_hourly_time_crossing_midnight_in_vietnam(self):
+        data = {"periods": [period("h3", NIGHT, 1, {"B": 1.2})]}
+        alert, = plan_alerts(data, record(home="B", level="moderate"), NAMES, NIGHT - timedelta(hours=2))
+        self.assertEqual(alert["title"], "Thông báo có mưa")
+        self.assertIn("Xã Bình, từ 23:00 18/12 đến 00:00 19/12", alert["body"])
 
     def test_missing_forecasts_and_quiet_hours_send_nothing(self):
         data = snapshot(day={"A": 80.0})
@@ -150,7 +159,7 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(self.push.dispatch(data), 1)
         self.assertEqual(self.push.dispatch(data), 0)
         endpoint, payload, ttl, _ = self.outbox[0]
-        self.assertEqual(payload["title"], "Mưa to ở Phường An")
+        self.assertEqual(payload["title"], "Thông báo mưa lớn")
         self.assertEqual(ttl, 6 * 3600)
         self.now = NIGHT
         self.assertEqual(self.push.dispatch(snapshot(day={"A": 90.0})), 0)
@@ -186,15 +195,30 @@ class ServiceTests(unittest.TestCase):
         self.now = NOON + timedelta(hours=7)
         self.subscribe(here="B", here_updated=True)
         self.subscribe(subscription=subscription("second"), home="B")
-        self.assertEqual(self.push.rain_alert("heavy", ["A", "B"], "admin", preview=True)["recipients"], 2)
+        at = "2026-12-19T13:00+07:00"
+        preview = self.push.rain_alert("heavy", ["A", "B"], at, "admin", preview=True)
+        self.assertEqual(preview, {"recipients": 2, "wards": 2, "forecast_label": "13 giờ ngày 19/12/2026"})
         self.assertFalse(self.outbox)
         self.assertFalse(self.push.admin()["broadcasts"])
-        sent = self.push.rain_alert("heavy", ["A", "B"], "admin", background=False)
+        sent = self.push.rain_alert("heavy", ["A", "B"], at, "admin", background=False)
         self.assertEqual(sent["recipients"], 2)
         self.assertEqual(len(self.outbox), 2)
         self.assertEqual({message[1]["url"] for message in self.outbox}, {"/?area=A", "/?area=B"})
-        self.assertTrue(all(message[1]["title"].startswith("Mưa lớn") for message in self.outbox))
+        self.assertTrue(all(message[1]["title"] == "Thông báo mưa lớn" for message in self.outbox))
+        self.assertEqual({message[1]["body"] for message in self.outbox},
+                         {"Phường An, khoảng 13 giờ ngày 19/12/2026.", "Xã Bình, khoảng 13 giờ ngày 19/12/2026."})
+        with self.assertRaisesRegex(ValueError, "invalid_forecast_time"):
+            self.push.rain_alert("rain", ["A"], "2026-12-19T13:00", "admin", preview=True)
         self.assertEqual(self.push.admin()["broadcasts"][0]["recipients"], 2)
+
+    def test_rain_alert_time_is_converted_to_vietnam_time(self):
+        self.subscribe()
+        self.push.rain_alert("rain", ["A"], "2026-12-18T06:30Z", "admin", background=False)
+        payload = self.outbox[0][1]
+        self.assertEqual(payload["title"], "Thông báo có mưa")
+        self.assertEqual(payload["body"], "Phường An, khoảng 13:30 ngày 18/12/2026.")
+        with self.assertRaisesRegex(ValueError, "invalid_forecast_time"):
+            self.push.rain_alert("rain", ["A"], NOON.isoformat(), "admin")
 
     def test_test_message_is_rate_limited(self):
         self.subscribe()
@@ -243,8 +267,10 @@ class HttpTests(unittest.TestCase):
     def test_admin_preview_uses_ward_and_level_without_sending(self):
         cookie = self.server.accounts.register("qa-admin", "Pbl6-Local-Test-2026!").split(";", 1)[0]
         self.server.push.subscribe({"subscription": subscription(), "home": "A"})
+        forecast = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat(timespec="minutes")
         status, result = self.request("POST", "/api/admin/push/broadcast",
-                                      {"level": "rain", "wards": ["A"], "preview": True}, cookie=cookie)
+                                      {"level": "rain", "wards": ["A"], "forecast_at": forecast, "preview": True},
+                                      cookie=cookie)
         self.assertEqual((status, result["recipients"]), (200, 1))
         self.assertFalse(self.sent)
         status, _ = self.request("POST", "/api/admin/push/broadcast",
