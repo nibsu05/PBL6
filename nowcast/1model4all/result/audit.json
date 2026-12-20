@@ -1,0 +1,22 @@
+{
+  "verified_examples": 168,
+  "maximum_absolute_difference": 7.152557373046875e-07,
+  "labels_verified": 1457418,
+  "parameters": 154115,
+  "all": {
+    "station_count": 79,
+    "counts": {
+      "cal": 680132,
+      "dev": 683078,
+      "train": 525158
+    }
+  },
+  "train90": {
+    "station_count": 56,
+    "counts": {
+      "cal": 480361,
+      "dev": 481946,
+      "train": 474387
+    }
+  }
+}

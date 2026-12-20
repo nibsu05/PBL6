@@ -1,0 +1,18 @@
+{
+  "RMSE": [
+    "1L/128",
+    "wmse"
+  ],
+  "MAE": [
+    "1L/64",
+    "mse"
+  ],
+  "CSI_1_h1": [
+    "1L/128",
+    "mse"
+  ],
+  "RMSE_Tweedie": [
+    "1L/64",
+    "tweedie"
+  ]
+}

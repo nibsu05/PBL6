@@ -1,0 +1,171 @@
+{
+  "random_seed": 42,
+  "seeds": [
+    42,
+    7,
+    2024
+  ],
+  "lead_hours": [
+    1,
+    3,
+    6
+  ],
+  "thresholds_mm": [
+    0.1,
+    0.5,
+    1.0,
+    5.0
+  ],
+  "experiments": {
+    "E0": [
+      "B"
+    ],
+    "E1": [
+      "B",
+      "A"
+    ],
+    "E2": [
+      "B",
+      "M"
+    ],
+    "E3": [
+      "B",
+      "C"
+    ],
+    "E4": [
+      "B",
+      "A",
+      "M"
+    ],
+    "E5": [
+      "B",
+      "A",
+      "C"
+    ],
+    "E6": [
+      "B",
+      "M",
+      "C"
+    ],
+    "E7": [
+      "B",
+      "A",
+      "M",
+      "C"
+    ],
+    "E8": [
+      "B",
+      "S"
+    ],
+    "E9": [
+      "B",
+      "A",
+      "S"
+    ],
+    "E10": [
+      "B",
+      "M",
+      "S"
+    ],
+    "E11": [
+      "B",
+      "C",
+      "S"
+    ],
+    "E12": [
+      "B",
+      "A",
+      "M",
+      "S"
+    ],
+    "E13": [
+      "B",
+      "A",
+      "C",
+      "S"
+    ],
+    "E14": [
+      "B",
+      "M",
+      "C",
+      "S"
+    ],
+    "E15": [
+      "B",
+      "A",
+      "M",
+      "C",
+      "S"
+    ]
+  },
+  "split_map": {
+    "train": "train",
+    "cal": "val",
+    "dev": "test"
+  },
+  "excluded_splits": [
+    "reserved2025",
+    "external2026",
+    "boundary",
+    "unused"
+  ],
+  "lookback": 12,
+  "lookback_candidates": [
+    12
+  ],
+  "arch_id": "regional_cv_full",
+  "arch_label": "Regional Cluster (Geo+Multivar+Output) + CROSS-ATTENTION (1L x 128) - FULL E0-E15 x 3 loss - Colab",
+  "hidden_units": 128,
+  "num_lstm_layers": 1,
+  "station_emb_dim": 16,
+  "attention_dim": 32,
+  "station_attention": true,
+  "attention_type": "cross_station",
+  "cluster_method": "geo_cv5",
+  "cluster_h_in_max": 0.35,
+  "cluster_h_out_max": 0.2,
+  "cluster_k": 8,
+  "cluster_eps_km": 25.0,
+  "dropout": 0.2,
+  "dense_units": 32,
+  "learning_rate": 0.001,
+  "batch_size": 256,
+  "max_epochs": 30,
+  "early_stopping_patience": 8,
+  "loss_variants": {
+    "mse": {
+      "label": "MSE (log1p)",
+      "transform": "log1p",
+      "out_act": "linear",
+      "w_rain": 1.0
+    },
+    "wmse": {
+      "label": "Weighted MSE (log1p, w=10 khi mua)",
+      "transform": "log1p",
+      "out_act": "linear",
+      "w_rain": 10.0
+    },
+    "tweedie": {
+      "label": "Tweedie deviance p=1.5 (mm)",
+      "transform": "none",
+      "out_act": "softplus",
+      "w_rain": 1.0
+    }
+  },
+  "reference_loss": "tweedie",
+  "tweedie_power": 1.2,
+  "lookback_rationale": "12 (pilot C: MAE 0.3877 vs 0.4302 @24)",
+  "tweedie_power_candidates": [
+    1.2,
+    1.5,
+    1.8
+  ],
+  "variant": "regional_cv_full",
+  "target_definition": "rain_mm tai gio t+h (luong mua 1 gio, mm)",
+  "quick_mode": false,
+  "train_stride": 2,
+  "max_train_samples": 60000,
+  "platform": "google-colab",
+  "storage": "google-drive",
+  "created_utc": "2026-12-14T02:02:02.964894+00:00"
+}

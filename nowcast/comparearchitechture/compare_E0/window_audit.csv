@@ -1,0 +1,10 @@
+station_id,split,original,corrected,removed,added,prediction_files_verified
+ST009,train,17466,17465,25,24,0
+ST009,cal,8675,8669,41,35,9
+ST009,dev,8756,8761,1,6,9
+ST004,train,14746,14281,1360,895,0
+ST004,cal,8220,8165,177,122,9
+ST004,dev,8681,8666,50,35,9
+ST014,train,17168,17123,179,134,0
+ST014,cal,8636,8624,62,50,9
+ST014,dev,8503,8483,69,49,9

@@ -1,0 +1,7 @@
+{
+  "n_time_steps": 7968,
+  "n_stations": 5,
+  "std_over_time_mean": 0.041625468371137495,
+  "mean_over_time_mean": 0.2,
+  "note": "std_over_time_mean > 0 => trong so PHU THUOC thoi diem (cross-attention that, khong phai self-attention hang-const)"
+}

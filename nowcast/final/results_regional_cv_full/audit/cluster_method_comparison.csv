@@ -1,0 +1,4 @@
+﻿phuong_phap,n_clusters,n_singleton,ARI_so_voi_moi,ARI_boi_1_nam_TB
+geo_cv5 (MOI: dia ly + CV_in<=5% mean),8,0,1.0,0.9924
+"geo_only (chi dia ly, tham chieu)",8,0,1.0,
+CV_rain<=5% + dia ly (BAN CU),9,2,0.6278,

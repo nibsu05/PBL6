@@ -1,0 +1,30 @@
+{
+  "tweedie_power": 1.2,
+  "power_rows": [
+    {
+      "power": 1.2,
+      "mean_val_MAE": 0.4817396631647038,
+      "epochs_run": 6,
+      "train_seconds": 12.6,
+      "n_train": 6787,
+      "n_val": 8011
+    },
+    {
+      "power": 1.5,
+      "mean_val_MAE": 0.48711845627977557,
+      "epochs_run": 6,
+      "train_seconds": 14.0,
+      "n_train": 6787,
+      "n_val": 8011
+    },
+    {
+      "power": 1.8,
+      "mean_val_MAE": 0.4921180336605975,
+      "epochs_run": 6,
+      "train_seconds": 13.7,
+      "n_train": 6787,
+      "n_val": 8011
+    }
+  ],
+  "lookback": 12
+}
