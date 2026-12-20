@@ -4,7 +4,7 @@ PBL6: Dự án chuyên ngành KHDL & TTNT - Trường Đại học Bách khoa �
 
 Nhóm dự báo **lượng mưa tại từng trạm đo mưa Vrain** ở Đà Nẵng, theo hai khoảng thời gian, và đưa kết quả lên một website tự động hóa quy trình cho người dùng sử dụng.
 
-[![Watch the video]()](https://www.youtube.com/watch?v=3b2V_PCg_m4)
+[![Watch the video](https://img.youtube.com/vi/3b2V_PCg_m4/0.jpg)](https://www.youtube.com/watch?v=3b2V_PCg_m4)
 
 Website demo dùng ngay: **[Link](https://www.dut2315-dubaoluongmua.click/)** 
 
