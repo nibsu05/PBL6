@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "data": "229138e7538ad05b336ee8496a7f48c52e459c41fa988f0c72245ab31dcad473",
+  "cohort": "nb14",
+  "experiment": "E0",
+  "lookback": 12,
+  "leads": [
+    1,
+    3,
+    6
+  ],
+  "stride": 2,
+  "power": 1.2,
+  "batch": 1792,
+  "epochs": 30,
+  "loss": "tweedie",
+  "lr": 0.001,
+  "patience": 8,
+  "hidden": 128,
+  "embedding": 16,
+  "torch": "2.5.1+cu121",
+  "columns": [
+    "t2m_c",
+    "rain_mm",
+    "wind_speed",
+    "rh2m_pct",
+    "sp_hpa",
+    "delta_t2m",
+    "delta_rain",
+    "delta_wind_speed",
+    "delta_rh",
+    "delta_pressure",
+    "month"
+  ],
+  "stations": 56,
+  "seed": 42,
+  "device": "NVIDIA GeForce GTX 1650"
+}
