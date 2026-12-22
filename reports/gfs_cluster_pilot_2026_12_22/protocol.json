@@ -1,0 +1,126 @@
+{
+  "purpose": "descriptive retrospective daily amount pilot, no production changes",
+  "inputs": {
+    "data/operational/gfs_temporal_2026_11_17/dataset_private.parquet": "3497f0832313df953640a8d83229117bc2da51d2adae434a405edf66cdcda8a2",
+    "data/operational/vrain_update_2026_11_16/rain_channels.npz": "c49d71a0ff510c89b77f239da2fb82e1745cf8800a3d668287e2069411472f17",
+    "data/operational/regional_5seed_2026_12_18/protocol.json": "e2206b73a2c56085ba0ea0d6e733e46f793e25ce9dcb69752ac52eb7e1ae3a83",
+    "reports/gfs_training_window_2026_11_18/selection.json": "fc3791b2a0ed2b5730d502b894b0a8f9c105a27e247990bd99073f15441802e1"
+  },
+  "versions": {
+    "lightgbm": "4.5.0",
+    "numpy": "2.2.6",
+    "pandas": "3.0.6"
+  },
+  "training": "2021-2024",
+  "periods": {
+    "legacy2025": "calibration2025",
+    "modern2026": "retrospective2026"
+  },
+  "seeds": [
+    17,
+    29,
+    43,
+    7,
+    42
+  ],
+  "candidate": {
+    "name": "small",
+    "num_leaves": 7,
+    "max_depth": 3,
+    "min_child_samples": 40,
+    "reg_lambda": 5.0
+  },
+  "trees": {
+    "1": 171,
+    "2": 109,
+    "3": 76
+  },
+  "loss": "Tweedie p=1.5",
+  "main_features": [
+    "gfs_rain_mm",
+    "sin_doy",
+    "cos_doy",
+    "latitude",
+    "longitude",
+    "station_code",
+    "rain_lag_day1_mm",
+    "rain_lag_day2_mm",
+    "rain_lag_day3_mm",
+    "rain_lag_day4_mm",
+    "rain_lag_day5_mm",
+    "rain_lag_day6_mm",
+    "rain_lag_day7_mm",
+    "rain_recent1h_mm",
+    "rain_recent6h_mm",
+    "rain_recent24h_mm",
+    "gfs_t850_c",
+    "gfs_rh850_pct",
+    "gfs_u850",
+    "gfs_v850",
+    "gfs_pwat",
+    "dem_elev_m",
+    "dem_mean_5km_m",
+    "dem_std_5km_m",
+    "dem_slope_east",
+    "dem_slope_north"
+  ],
+  "neighbor_features": [
+    "other_mean_1h",
+    "other_max_1h",
+    "other_mean_6h",
+    "other_max_6h",
+    "other_mean_24h",
+    "other_max_24h"
+  ],
+  "cases": {
+    "G": {
+      "split_by_cluster": false,
+      "include_other_gauges": false
+    },
+    "L": {
+      "split_by_cluster": true,
+      "include_other_gauges": false
+    },
+    "GN": {
+      "split_by_cluster": false,
+      "include_other_gauges": true
+    },
+    "LN": {
+      "split_by_cluster": true,
+      "include_other_gauges": true
+    }
+  },
+  "station_count": 56,
+  "group_count": 8,
+  "pairs": [
+    [
+      "L",
+      "G"
+    ],
+    [
+      "GN",
+      "G"
+    ],
+    [
+      "LN",
+      "G"
+    ],
+    [
+      "LN",
+      "L"
+    ],
+    [
+      "LN",
+      "GN"
+    ]
+  ],
+  "metric": "mean of station RMSEs after seed averaging",
+  "bootstrap": {
+    "block_days": 14,
+    "draws": 10000,
+    "seed": 1701,
+    "family_size": 15,
+    "family": "all horizons and comparisons within each period",
+    "confidence": 0.95
+  }
+}

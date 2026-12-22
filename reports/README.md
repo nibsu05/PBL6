@@ -11,6 +11,7 @@ Mỗi thư mục là một thí nghiệm, đặt tên theo ngày bắt đầu. B
 | [gfs_station_final_2026_11_17](gfs_station_final_2026_11_17/BAO_CAO_KIEM_DINH.md) | **Kiểm định khóa năm 2025**: 17 cấu hình, 15 phép so đặt trước |
 | [gfs_training_window_2026_11_18](gfs_training_window_2026_11_18/) | Số năm huấn luyện và hàm mất mát (A–D), phương án vận hành **B**, hồi cứu 2026, lượt phát thật |
 | [gfs_short_range_closeout_2026_11_24](gfs_short_range_closeout_2026_11_24/KET_LUAN_NGAN_HAN.md) | **Kết luận chốt** nhánh ngắn hạn và kiểm tra tái lập |
+| [gfs_cluster_pilot_2026_12_22](gfs_cluster_pilot_2026_12_22/README.md) | **Thử nghiệm bổ sung trên 56 trạm**. So sánh mô hình chung với 8 mô hình theo cụm và kiểm tra đóng góp của mưa ở trạm lân cận. |
 | [gfs_temporal_2026_11_17](gfs_temporal_2026_11_17/) | Thử thêm diễn biến GFS trong ngày (49 biến), chưa cải thiện có ý nghĩa |
 | [gfs_gated_amount_2026_11_24](gfs_gated_amount_2026_11_24/KET_LUAN.md), [gfs_neighborhood_2026_11_24](gfs_neighborhood_2026_11_24/), [gfs_weighted_amount_2026_11_24](gfs_weighted_amount_2026_11_24/) | Thử cải thiện mưa lớn: điều chỉnh lượng, GFS lân cận, tăng trọng số |
 | [station_update_2026_11_16](station_update_2026_11_16/) | Dữ liệu Vrain và GFS cập nhật đến 2026 |
