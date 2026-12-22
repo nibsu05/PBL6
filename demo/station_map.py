@@ -194,7 +194,7 @@ class MapHandler(BaseHTTPRequestHandler):
             elif path == '/api/status':
                 self.reply_json(self.server.monitor.status())
             elif path == '/api/verification':
-                self.reply_json(verification_payload())
+                self.reply_json(verification_payload(self.server.monitor.hourly))
             elif path == '/api/admin/alerts':
                 summary = parse_qs(requested.query).get('summary') == ['1']
                 self.reply_json(self.server.monitor.alert_inbox(summary))

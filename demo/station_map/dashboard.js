@@ -448,60 +448,249 @@
     return value === null ? "—" : number.format(value);
   }
 
-  function renderErrors(window, issue) {
+  const branchButtons = [...document.querySelectorAll("[data-review]")];
+  const eventLabels = {hit: "Báo đúng", miss: "Bỏ sót", false_alarm: "Báo nhầm"};
+  const selectedIssues = {daily: query.get("issue"), hourly: null};
+  let branch = "daily";
+  let expanded = false;
+  let firstReview = true;
+
+  function currentReview() {
+    return branch === "hourly" ? verification.hourly : verification;
+  }
+
+  function chosenIssue() {
+    return currentReview().replay_issues.find(({id}) => id === get("check-issue").value);
+  }
+
+  function chosenWindow(issue) {
+    return issue?.windows.find(({horizon}) => day === horizon);
+  }
+
+  function horizonLabel(horizon) {
+    return (branch === "hourly" ? "Giờ " : "Ngày ") + horizon;
+  }
+
+  function unit() {
+    return branch === "hourly" ? "mm/giờ" : "mm/24 giờ";
+  }
+
+  function mapQuery(issue) {
+    const hourly = branch === "hourly";
+    return new URLSearchParams({
+      issue: issue.id, lead: (hourly ? "h" : "d") + day,
+      layer: hourly ? "m5" : "difference", scope: hourly ? "common" : "all",
+    });
+  }
+
+  function direction(value) {
+    if (Math.abs(value) < 0.005) return "Gần 0 mm";
+    return (value < 0 ? "Thiếu " : "Thừa ") + format(Math.abs(value)) + " mm";
+  }
+
+  function renderErrors() {
+    const issue = chosenIssue();
+    const selected = chosenWindow(issue);
     const parent = get("issue-errors");
     parent.replaceChildren();
-    if (!window.largest_errors.length) {
-      add(parent, "p", "Chưa có cặp dự báo và thực đo hợp lệ.", "subtle");
+    if (!selected) return;
+    const filter = get("station-filter").value;
+    for (const button of get("event-counts").children) {
+      button.setAttribute("aria-pressed", String(filter === button.dataset.event));
+    }
+    const records = selected.station_errors.filter((p) => {
+      if (filter === "under") return p.error <= -0.005;
+      if (filter === "over") return p.error >= 0.005;
+      return filter === "all" || p.event === filter;
+    });
+    const more = get("more-stations");
+    more.hidden = records.length <= 5;
+    more.textContent = expanded ? "Thu gọn" : "Xem tất cả " + records.length + " trạm";
+    if (!records.length) {
+      add(parent, "p", "Không có trạm phù hợp với bộ lọc.", "subtle");
       return;
     }
-    for (const item of window.largest_errors) {
-      const row = add(parent, "a", undefined, "issue-error");
-      row.href = "/?" + new URLSearchParams({
-        issue: issue.id, day: String(day), layer: "difference", station: item.station_id,
-      });
-      add(row, "strong", item.station_id);
-      add(row, "span", format(item.predicted_mm) + " dự báo · " + format(item.observed_mm) + " thực đo", "subtle");
-      const value = add(row, "strong", (item.error > 0 ? "+" : "") + format(item.error) + " mm", "issue-error-value");
-      value.dataset.sign = item.error < 0 ? "under" : "over";
+    const header = add(parent, "div", undefined, "review-row review-row-head");
+    for (const title of ["Trạm", "Dự báo", "Thực đo", "Sai lệch"]) add(header, "span", title);
+    for (const p of records.slice(0, expanded ? records.length : 5)) {
+      const row = add(parent, "a", undefined, "review-row");
+      const params = mapQuery(issue);
+      params.set("station", p.station_id);
+      row.href = "/?" + params;
+      const name = verification.station_names[p.station_id] || p.station_id;
+      const station = add(row, "div");
+      add(station, "strong", name);
+      if (name !== p.station_id) add(station, "small", p.station_id);
+      if (p.event !== "none") {
+        const chance = Number.isFinite(p.probability) ? " · " + percent.format(p.probability) : "";
+        add(station, "span", eventLabels[p.event] + chance, "review-flag").dataset.event = p.event;
+      }
+      add(row, "span", format(p.predicted_mm));
+      add(row, "span", format(p.observed_mm));
+      const error = add(row, "strong", Math.abs(p.error) < 0.005 ? "Khớp" : direction(p.error));
+      error.dataset.sign = p.error < 0 ? "under" : "over";
     }
   }
 
   function renderIssue() {
-    const issue = verification.replay_issues.find(({id}) => id === get("check-issue").value);
-    const window = issue.windows.find(({horizon}) => day === horizon);
-    get("check-period").textContent = time(window.start_utc) + " → " + time(window.end_utc) + " (VN)";
+    const issue = chosenIssue();
+    const selected = chosenWindow(issue);
+    const hourly = branch === "hourly";
+    expanded = false;
+    get("station-filter").value = "all";
+    get("review-issue").hidden = !selected?.stations;
+    get("check-issue").hidden = !currentReview().replay_issues.length;
+    get("check-title").textContent = "Đối chiếu từng lượt · " + horizonLabel(day);
+    if (!selected?.stations) {
+      get("check-period").textContent = hourly
+        ? "Chưa có lượt đủ dữ liệu để so sánh. M5-Vrain được kiểm chứng sau khi hết 6 giờ dự báo."
+        : "Kỳ này chưa có đủ dữ liệu đối chiếu.";
+      return;
+    }
+    const primary = selected.scores[0];
+    const reference = selected.scores[1];
+    const mode = issue.mode === "prospective" ? "Phát thật" : "Phát lại";
+    get("check-period").textContent = mode + " · " + time(selected.start_utc) + " → " + time(selected.end_utc) +
+      " · " + selected.stations + "/" + currentReview().roster + " trạm đủ dữ liệu";
     const stats = get("check-stats");
     stats.replaceChildren();
-    for (const [value, label] of [
-      [window.stations + " / " + verification.roster, "trạm đủ số để so"],
-      [window.scores[0].over_20, "trạm có sai lệch LightGBM trên 20 mm"],
-      [window.heavy_events ? window.hits + " / " + window.heavy_events : "—", "trường hợp mưa ≥50 mm bắt được"],
+    const worst = selected.station_errors[0];
+    const high = selected.station_errors.filter((p) => p.error >= 0.005).length;
+    const low = selected.station_errors.filter((p) => p.error <= -0.005).length;
+    for (const [label, value, detail] of [
+      ["Sai số trung bình của " + primary.model, format(primary.mae) + " mm", reference.model + " sai trung bình " + format(reference.mae) + " mm"],
+      ["Chênh lệch trung bình", direction(primary.bias), high + " trạm thừa · " + low + " trạm thiếu"],
+      ["Sai lệch lớn nhất", direction(worst.error), verification.station_names[worst.station_id] || worst.station_id],
     ]) {
-      const item = add(stats, "div", undefined, "result-stat");
-      add(item, "strong", String(value));
+      const item = add(stats, "div");
       add(item, "span", label);
+      add(item, "strong", value);
+      add(item, "small", detail);
+    }
+    get("event-heading").textContent = "Mưa ≥ " + selected.threshold + " " + unit();
+    const dry = selected.station_errors.every((p) => p.observed_mm === 0);
+    const eventSummary = selected.heavy_events
+      ? "Phát hiện " + selected.hits + "/" + selected.heavy_events + " trạm đạt ngưỡng."
+      : dry ? "Vrain không ghi nhận mưa tại các trạm đối chiếu." : "Không có trạm nào đo được mưa đạt ngưỡng.";
+    get("event-detail").textContent = eventSummary + (hourly ? "" : " Báo khi xác suất ≥ " + percent.format(selected.cutoff) + ".");
+    get("event-detail").dataset.missed = String(selected.misses > 0);
+    const counts = get("event-counts");
+    counts.replaceChildren();
+    for (const [key, value] of [["hit", selected.hits], ["miss", selected.misses], ["false_alarm", selected.false_alarms]]) {
+      const button = add(counts, "button");
+      button.type = "button";
+      button.dataset.event = key;
+      button.disabled = !value;
+      add(button, "strong", String(value));
+      add(button, "span", eventLabels[key]);
+      button.addEventListener("click", () => {
+        const filter = get("station-filter");
+        filter.value = filter.value === key ? "all" : key;
+        expanded = false;
+        renderErrors();
+      });
     }
     const target = get("issue-metrics");
     target.replaceChildren();
-    const bestMAE = Math.min(...window.scores.map(({mae}) => mae ?? Infinity));
-    const bestRMSE = Math.min(...window.scores.map(({rmse}) => rmse ?? Infinity));
-    for (const score of window.scores) {
+    for (const score of selected.scores) {
       const row = add(target, "tr");
       add(row, "th", score.model).scope = "row";
-      add(row, "td", format(score.mae), score.mae === bestMAE ? "best" : "");
-      add(row, "td", format(score.rmse), score.rmse === bestRMSE ? "best" : "");
-      add(row, "td", format(score.bias));
+      for (const key of ["mae", "rmse", "bias"]) {
+        const best = key !== "bias" && score[key] === Math.min(...selected.scores.map((s) => s[key]));
+        add(row, "td", format(score[key]), best ? "best" : "");
+      }
     }
-    get("event-detail").textContent = window.stations
-      ? "Mưa ≥50 mm/24 giờ ở ngưỡng báo " + percent.format(window.cutoff) +
-        " · Bỏ sót " + window.misses + " · Báo nhầm " + window.false_alarms + "."
-      : "Kỳ này chưa đủ số đo đối chiếu.";
-    const params = new URLSearchParams({issue: issue.id, day: String(day)});
-    get("open-map").href = "/?" + params;
-    get("download-issue").href = "/api/export.csv?" + params;
-    renderErrors(window, issue);
-    for (const button of dayButtons) button.setAttribute("aria-pressed", String(Number(button.dataset.checkDay) === day));
+    get("score-legend").textContent = "Đơn vị " + unit() + ". MAE là độ lệch tuyệt đối trung bình. MAE và RMSE càng thấp càng tốt. Bias âm là dự báo thiếu, dương là dự báo thừa." +
+      (hourly ? " Mưa lớn được tính trực tiếp từ lượng mưa M5-Vrain." :
+        " " + primary.over_20 + " trạm lệch trên 20 mm. Báo mưa lớn dựa vào xác suất của LightGBM B.");
+    get("station-title").textContent = "Sai lệch " + primary.model + " · " + unit();
+    get("open-map").href = "/?" + mapQuery(issue);
+    get("download-issue").href = hourly ? "/api/export-forecast.csv?" + new URLSearchParams({
+      issue: issue.id, lead: "h" + day, scope: "common",
+    }) : "/api/export.csv?" + new URLSearchParams({issue: issue.id, day: String(day)});
+    renderErrors();
+  }
+
+  function renderProspective() {
+    const data = currentReview().prospective_comparison;
+    const hourly = branch === "hourly";
+    const horizons = hourly ? [1, 3, 6] : [1, 2, 3];
+    const n = data.paired_issues.operations;
+    const rows = data.rows.filter((r) => r.group === "operations");
+    const [model, reference] = data.models;
+    const selected = rows.find((r) => r.horizon === day);
+    const results = get("prospective-results");
+    results.replaceChildren();
+    get("daily-research").hidden = hourly;
+    get("prospective-title").textContent = hourly ? "Lượt M5-Vrain phát thật · 8 ngày gần nhất" : "Các lượt phát thật gần nhất";
+    get("prospective-summary").textContent = n + "/" + data.recorded_issues + " lượt đủ thực đo";
+    get("review-reference").textContent = "Sai số RMSE của " + model.name + " so với " + reference.name + " · Thấp hơn là tốt hơn";
+    dayButtons.forEach((button, index) => {
+      const horizon = horizons[index];
+      button.dataset.checkDay = String(horizon);
+      button.setAttribute("aria-pressed", String(horizon === day));
+      button.replaceChildren();
+      add(button, "span", horizonLabel(horizon));
+      const row = rows.find((r) => r.horizon === horizon);
+      const delta = row ? row.rmse[model.field] - row.rmse[reference.field] : null;
+      const label = delta === null ? "Chưa đủ số" : Math.abs(delta) < 0.005 ? "Tương đương" :
+        (delta < 0 ? "Thấp hơn " : "Cao hơn ") + format(Math.abs(delta)) + " mm";
+      add(button, "strong", label).dataset.trend = !delta || Math.abs(delta) < 0.005 ? "neutral" : delta < 0 ? "better" : "worse";
+    });
+    get("review-method").hidden = !selected;
+    if (!selected) {
+      add(results, "p", hourly ? "Chờ đủ mưa Vrain của cả ba hạn 1, 3 và 6 giờ để so sánh."
+        : "Chưa có lượt phát thật đủ ba ngày thực đo. Có thể xem các lượt phát lại bên dưới.", "subtle");
+      return;
+    }
+    const chart = add(results, "div", undefined, "review-comparison");
+    const bars = add(chart, "div", undefined, "review-bars");
+    const max = Math.max(...Object.values(selected.rmse)) || 1;
+    const best = Math.min(...Object.values(selected.rmse));
+    const winners = data.models.filter((m) => selected.rmse[m.field] === best);
+    for (const entry of data.models) {
+      const value = selected.rmse[entry.field];
+      const row = add(bars, "div", undefined, "review-bar");
+      add(row, "span", entry.name);
+      const track = add(row, "div");
+      const bar = add(track, "i");
+      bar.style.width = (100 * value / max) + "%";
+      if (value === best) row.classList.add("lowest");
+      add(row, "strong", format(value));
+    }
+    const summary = add(chart, "div", undefined, "review-takeaway");
+    add(summary, "strong", winners.length === 1 ? winners[0].name + " có RMSE thấp nhất ở " + horizonLabel(day) :
+      "Đồng hạng ở " + horizonLabel(day));
+    add(summary, "p", selected.pairs + " lần đối chiếu tại " + selected.stations + " trạm · " + unit());
+    if (n === 1) add(summary, "p", "Mới có một lượt, chưa thể kết luận mô hình nào tốt hơn.");
+    get("review-rule").textContent = "Chỉ so sánh các trạm có đủ dự báo của mọi mô hình và mưa Vrain ở cả ba hạn trong cùng lượt. Loại các bản tính bù và phát lại. " +
+      (hourly ? "Chỉ tính lượt có M5-Vrain." : "Giữ danh sách 57 trạm gốc để đối chiếu các lượt phát ngày. Bản đồ mặc định dùng 56 trạm chung.");
+    get("review-baseline").textContent = hourly
+      ? "Giữ mưa dùng lượng mưa của giờ vừa đo cho các giờ tới. Chỉ số mưa lớn ở dưới đánh giá mô hình, không đếm thông báo đã gửi."
+      : "GFS là dự báo gốc. MOS là phương pháp hiệu chỉnh thống kê. Xác suất báo mưa lớn và lượng mưa dự báo là hai đầu ra riêng.";
+    const features = get("feature-pairs");
+    features.replaceChildren();
+    const row = data.rows.find((r) => r.group === "features" && r.horizon === day);
+    if (row) add(features, "p", "Thêm 5 biến khí tượng GFS · " + horizonLabel(day) + " · " + data.paired_issues.features +
+      " lượt phát thật, " + row.pairs + " cặp. RMSE thay đổi từ " + format(row.rmse.n0_mm) + " thành " +
+      format(row.rmse.n1_mm) + " mm/24 giờ. Đây là phép so đặc trưng riêng.");
+  }
+
+  function renderReview() {
+    for (const button of branchButtons) button.setAttribute("aria-pressed", String(button.dataset.review === branch));
+    const control = get("check-issue");
+    const issues = currentReview().replay_issues;
+    control.replaceChildren();
+    for (const mode of ["prospective", "historical_replay"]) {
+      const subset = issues.filter((issue) => issue.mode === mode);
+      if (!subset.length) continue;
+      const group = add(control, "optgroup");
+      group.label = mode === "prospective" ? "Phát thật" : "Phát lại lịch sử";
+      for (const issue of subset) add(group, "option", time(issue.issue_utc) + (mode === "prospective" ? "" : " · Phát lại")).value = issue.id;
+    }
+    if (issues.some((issue) => issue.id === selectedIssues[branch])) control.value = selectedIssues[branch];
+    renderProspective();
+    renderIssue();
   }
 
   function renderResearch() {
@@ -558,7 +747,24 @@
       await refreshStatus();
     }
   });
-  get("check-issue").addEventListener("change", renderIssue);
+  get("check-issue").addEventListener("change", () => {
+    selectedIssues[branch] = get("check-issue").value;
+    renderIssue();
+  });
+  for (const button of branchButtons) button.addEventListener("click", () => {
+    if (!verification || branch === button.dataset.review) return;
+    branch = button.dataset.review;
+    day = 1;
+    renderReview();
+  });
+  get("station-filter").addEventListener("change", () => {
+    expanded = false;
+    renderErrors();
+  });
+  get("more-stations").addEventListener("click", () => {
+    expanded = !expanded;
+    renderErrors();
+  });
   get("alerts-read-all").addEventListener("click", () => updateAlerts("read", {all: true}));
   get("alerts-delete-read").addEventListener("click", () => updateAlerts("delete", {all_read: true}));
   get("run-detail-close").addEventListener("click", () => {
@@ -571,72 +777,28 @@
   for (const button of dayButtons) button.addEventListener("click", () => {
     if (!verification) return;
     day = Number(button.dataset.checkDay);
+    renderProspective();
     renderIssue();
   });
 
   async function refreshVerification() {
-    if (updatingResults || document.hidden) return;
+    if (updatingResults || document.hidden || get("kiem-chung").hidden) return;
     updatingResults = true;
     try {
       const updated = await api("/api/verification");
       if (JSON.stringify(updated) === JSON.stringify(verification)) return;
-      const firstLoad = !verification;
       verification = updated;
-      const control = get("check-issue");
-      const selection = control.value || query.get("issue");
-      control.replaceChildren();
-      for (const issue of updated.replay_issues) {
-        add(control, "option", time(issue.issue_utc) + (issue.mode === "prospective" ? " · Đã ghi" : " · Phát lại")).value = issue.id;
+      renderReview();
+      if (firstReview) {
+        renderResearch();
+        firstReview = false;
       }
-      if (updated.replay_issues.some(({id}) => id === selection)) control.value = selection;
-      renderIssue();
-      renderProspective(updated.prospective_comparison);
-      if (firstLoad) renderResearch();
       notify("");
     } catch (error) {
       if (error.status === 401) window.location.replace("/login");
       else notify("Chưa đọc được bảng kiểm chứng mới. Trang sẽ thử lại.");
     } finally {
       updatingResults = false;
-    }
-  }
-
-  function renderProspective(data) {
-    const results = get("prospective-results");
-    results.replaceChildren();
-    if (!data) return;
-    const n = data.paired_issues.operations;
-    const recorded = data.recorded_issues;
-    get("prospective-summary").textContent = n
-      ? `${n}/${recorded} lượt gần nhất có thực đo đủ để so sánh. RMSE trung bình giữa các trạm, mm/24 giờ.`
-      : recorded ? `${recorded} lượt đã ghi. Đang chờ đủ ba ngày thực đo Vrain.`
-        : "Chưa có lượt dự báo ngày nào được ghi trước 19:00.";
-    if (!n) return;
-    const groups = [
-      ["operations", "LightGBM và các đối chứng", [
-        ["predicted_mm", "LightGBM B"], ["gfs_mm", "GFS"], ["mos_mm", "MOS"],
-      ]],
-      ["features", "Đóng góp của năm biến GFS", [["n0_mm", "N0 · Nền"], ["n1_mm", "N1 · Thêm năm biến"]]],
-    ];
-    for (const [key, title, models] of groups) {
-      const rows = data.rows.filter(({group}) => group === key);
-      if (!rows.length) continue;
-      const scroll = add(results, "div", undefined, "table-scroll prospective-table");
-      scroll.tabIndex = 0;
-      scroll.setAttribute("aria-label", title);
-      const table = add(scroll, "table");
-      add(table, "caption", `${title} · ${data.paired_issues[key]} lượt đã đối chiếu`);
-      const heading = add(add(table, "thead"), "tr");
-      for (const label of ["Hạn", ...models.map(([, name]) => name), "Cặp trạm–lượt"]) {
-        add(heading, "th", label).scope = "col";
-      }
-      const body = add(table, "tbody");
-      for (const row of rows) {
-        const line = add(body, "tr");
-        add(line, "th", "Ngày " + row.horizon).scope = "row";
-        for (const [field] of models) add(line, "td", format(row.rmse[field]));
-        add(line, "td", String(row.pairs));
-      }
     }
   }
 
@@ -722,6 +884,8 @@
   }, 3000);
 
   refreshStatus();
+  new MutationObserver(refreshVerification).observe(get("kiem-chung"), {attributes: true, attributeFilter: ["hidden"]});
+  document.addEventListener("visibilitychange", refreshVerification);
   refreshVerification();
   window.setInterval(() => {
     if (!document.hidden) refreshStatus();

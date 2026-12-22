@@ -173,70 +173,81 @@
     </div>
 
     <div id="kiem-chung" role="tabpanel" aria-labelledby="tab-kiem-chung" hidden>
-    <p id="dashboard-error" class="notice" role="alert" hidden></p>
-    <section class="dashboard-section" aria-labelledby="quality-title">
-    <div class="section-top"><h2 id="quality-title">Chất lượng dự báo</h2></div>
-    <section class="dashboard-section" aria-labelledby="prospective-title">
-      <div class="section-top">
-        <div>
-          <h3 id="prospective-title">Kiểm chứng các lượt phát thật</h3>
-          <p>Tổng hợp sai số tại các trạm đủ cả ba ngày thực đo Vrain.</p>
+      <div class="review-heading">
+        <h2>Kiểm chứng dự báo</h2>
+        <div class="review-switch" role="group" aria-label="Khoảng dự báo">
+          <button type="button" data-review="daily" aria-pressed="true">Theo ngày</button>
+          <button type="button" data-review="hourly" aria-pressed="false">Theo giờ</button>
         </div>
       </div>
-      <div class="card dashboard-card">
-        <p id="prospective-summary" class="subtle" aria-live="polite">Đang đọc các lượt đã ghi.</p>
-        <div id="prospective-results"></div>
-      </div>
-    </section>
+      <p id="dashboard-error" class="notice" role="alert" hidden></p>
+      <section class="card dashboard-card review-block" aria-labelledby="prospective-title">
+        <div class="review-line">
+          <h3 id="prospective-title">Tổng hợp lượt phát thật</h3>
+          <span id="prospective-summary" class="review-tag" aria-live="polite">Đang đọc dữ liệu…</span>
+        </div>
+        <p id="review-reference" class="subtle"></p>
+        <div class="review-horizons" role="group" aria-label="Chọn hạn cho cả tổng hợp và từng lượt">
+          <button type="button" data-check-day="1" aria-pressed="true">Ngày 1</button>
+          <button type="button" data-check-day="2" aria-pressed="false">Ngày 2</button>
+          <button type="button" data-check-day="3" aria-pressed="false">Ngày 3</button>
+        </div>
+        <div id="prospective-results" aria-live="polite"></div>
+        <details class="review-fold" id="review-method">
+          <summary>Cách đọc kết quả</summary>
+          <p id="review-rule"></p>
+          <p>RMSE nhấn mạnh các sai lệch lớn. Bảng tổng hợp tính RMSE riêng tại từng trạm rồi lấy trung bình giữa các trạm. Bảng từng lượt tính trên các trạm có đủ dữ liệu ở hạn đang chọn.</p>
+          <p id="review-baseline"></p>
+          <div id="feature-pairs"></div>
+        </details>
+      </section>
 
-    <section class="dashboard-section" aria-labelledby="check-title">
-      <div class="section-top">
-        <div>
-          <h3 id="check-title">Đối chiếu một lượt dự báo</h3>
-          <p>So ba cách dự báo với mưa thực đo Vrain trên cùng trạm và giờ hiệu lực.</p>
-        </div>
-      </div>
-      <div class="card dashboard-card">
-        <div class="check-controls">
-          <div class="issue-picker">
-            <label for="check-issue">Lượt có số đo đối chiếu</label>
-            <select id="check-issue"></select>
-          </div>
-          <div class="day-picker" aria-label="Chọn hạn đối chiếu">
-            <button type="button" data-check-day="1" aria-pressed="true">Ngày 1</button>
-            <button type="button" data-check-day="2" aria-pressed="false">Ngày 2</button>
-            <button type="button" data-check-day="3" aria-pressed="false">Ngày 3</button>
-          </div>
+      <section class="card dashboard-card review-block" aria-labelledby="check-title">
+        <div class="review-line">
+          <h3 id="check-title">Đối chiếu từng lượt</h3>
+          <select id="check-issue" aria-label="Lượt dự báo có thực đo"></select>
         </div>
         <p id="check-period" class="subtle"></p>
-        <div id="check-stats" class="result-strip"></div>
-        <div class="table-scroll" tabindex="0" aria-label="Bảng sai số dự báo">
-          <table class="comparison-table">
-            <thead><tr><th scope="col">Phương pháp</th><th scope="col">MAE</th><th scope="col">RMSE</th><th scope="col">Bias</th></tr></thead>
-            <tbody id="issue-metrics"></tbody>
-          </table>
+        <div id="review-issue" hidden>
+          <div id="check-stats" class="review-stats"></div>
+          <section class="review-events" aria-labelledby="event-heading">
+            <div>
+              <h4 id="event-heading"></h4>
+              <p class="subtle" id="event-detail"></p>
+            </div>
+            <div id="event-counts" role="group" aria-label="Lọc trạm theo kết quả cảnh báo"></div>
+          </section>
+          <details class="review-fold">
+            <summary>So sánh chỉ số của lượt này</summary>
+            <div class="table-scroll" tabindex="0" aria-label="Sai số giữa các mô hình">
+              <table class="comparison-table">
+                <thead><tr><th scope="col">Mô hình</th><th scope="col">MAE</th><th scope="col">RMSE</th><th scope="col">Bias</th></tr></thead>
+                <tbody id="issue-metrics"></tbody>
+              </table>
+            </div>
+            <p class="subtle" id="score-legend"></p>
+          </details>
+          <div class="review-line review-station-heading">
+            <h4 id="station-title">Sai lệch theo trạm</h4>
+            <select id="station-filter" aria-label="Lọc kết quả theo trạm">
+              <option value="all">Tất cả trạm</option>
+              <option value="under">Dự báo thiếu</option>
+              <option value="over">Dự báo thừa</option>
+              <option value="hit">Báo đúng mưa lớn</option>
+              <option value="miss">Bỏ sót mưa lớn</option>
+              <option value="false_alarm">Báo nhầm mưa lớn</option>
+            </select>
+          </div>
+          <div id="issue-errors" aria-live="polite"></div>
+          <button type="button" id="more-stations" class="review-more" hidden></button>
+          <div class="card-tools">
+            <a class="action" id="open-map" href="/">Mở trên bản đồ</a>
+            <a class="action" id="download-issue" href="/api/export.csv">Tải CSV</a>
+          </div>
         </div>
-        <p class="subtle metric-note">MAE là sai lệch tuyệt đối trung bình. RMSE nhấn mạnh sai lệch lớn. Bias âm là thiên về dự báo thiếu. Đơn vị đều là mm/24 giờ.</p>
-        <p class="subtle" id="event-detail"></p>
-        <section class="issue-errors" aria-labelledby="issue-errors-title">
-          <h3 id="issue-errors-title">Trạm có sai lệch lớn nhất</h3>
-          <p class="subtle">Chọn trạm để xem dự báo, thực đo và sai lệch trên bản đồ.</p>
-          <div id="issue-errors"></div>
-        </section>
-        <div class="card-tools">
-          <a class="action" id="open-map" href="/">Mở trên bản đồ</a>
-          <a class="action" id="download-issue" href="/api/export.csv">Tải CSV</a>
-        </div>
-      </div>
-    </section>
-
-    <section class="dashboard-section" aria-labelledby="research-title">
-      <div class="section-top">
-        <div>
-          <h3 id="research-title">Kết quả nghiên cứu</h3>
-          <p>Đọc cùng kỳ kiểm định và chỉ số của từng phép so.</p>
-        </div>
-      </div>
+      </section>
+      <details id="daily-research" class="card dashboard-card review-block review-archive">
+        <summary>Kết quả nghiên cứu theo ngày · 2025–2026</summary>
       <div class="research-grid">
         <article class="card dashboard-card">
           <h3>Hồi cứu 2026 · RMSE theo hạn</h3>
@@ -255,8 +266,7 @@
           <p class="subtle">RMSE toàn bộ chưa giảm nhất quán. Kết quả cần được kiểm chứng trên các đợt mưa mới.</p>
         </article>
       </div>
-    </section>
-    </section>
+      </details>
     </div>
     </div>
   </main>

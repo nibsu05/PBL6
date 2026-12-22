@@ -15,7 +15,7 @@ from urllib.request import urlopen
 
 from demo.station_map_live import LIVE, ROOT, VIETNAM, read_optional, recent_snapshots, timestamp
 from demo.station_map_alerts import AdminAlerts
-from demo.station_map_nowcast import ISSUE_DELAY, hourly_status
+from demo.station_map_nowcast import HOURLY, ISSUE_DELAY, hourly_status
 from demo.station_map_operations import daily_status, missing_stations
 
 OPERATIONAL = ROOT / 'data' / 'operational'
@@ -72,15 +72,23 @@ def forecast_payload(data, signed_in):
     return data
 
 
-def compare_window(window):
+DAY_MODELS = (('LightGBM B', 'predicted_mm'), ('GFS', 'gfs_mm'), ('MOS', 'mos_mm'))
+HOUR_MODELS = (('M5-Vrain', 'm5_vrain_mm'), ('LightGBM R', 'predicted_mm'), ('Giữ mưa', 'persistence_mm'))
+
+
+def complete(point, fields):
+    return all(type(point.get(f)) in (float, int) and math.isfinite(point[f]) for f in fields)
+
+
+def compare_window(window, *, hourly=False):
     points = window['points']
-    completed = [
-        point for point in points
-        if all(isinstance(point.get(field), (int, float)) and math.isfinite(point[field])
-               for field in ('observed_mm', 'predicted_mm', 'gfs_mm', 'mos_mm', 'probability_ge50'))
-    ]
+    models = HOUR_MODELS if hourly else DAY_MODELS
+    fields = ['observed_mm', *(field for _, field in models)]
+    if not hourly:
+        fields.append('probability_ge50')
+    completed = [point for point in points if complete(point, fields)]
     scores = []
-    for name, field in [('LightGBM B', 'predicted_mm'), ('GFS', 'gfs_mm'), ('MOS', 'mos_mm')]:
+    for name, field in models:
         errors = [point[field] - point['observed_mm'] for point in completed]
         n = len(errors)
         scores.append(dict(
@@ -89,38 +97,45 @@ def compare_window(window):
             bias=sum(errors) / n if n else None,
             over_20=sum(abs(error) > 20 for error in errors),
         ))
-    cutoff = window['cutoff_ge50_probability']
-    hits = misses = false_alarms = 0
+    cutoff = None if hourly else window['cutoff_ge50_probability']
+    threshold = 5 if hourly else 50
+    details = []
     for point in completed:
-        rain_ge50 = point['observed_mm'] >= 50
-        predicted_ge50 = point['probability_ge50'] >= cutoff
-        hits += rain_ge50 and predicted_ge50
-        misses += rain_ge50 and not predicted_ge50
-        false_alarms += not rain_ge50 and predicted_ge50
-    largest_errors = sorted(
-        (dict(station_id=p['station_id'], predicted_mm=p['predicted_mm'], observed_mm=p['observed_mm'],
-              error=p['predicted_mm'] - p['observed_mm']) for p in completed),
-        key=lambda p: abs(p['error']), reverse=True,
-    )[:5]
+        predicted = point[models[0][1]]
+        actual = point['observed_mm']
+        alarm = predicted >= threshold if hourly else point['probability_ge50'] >= cutoff
+        if actual >= threshold:
+            event = 'hit' if alarm else 'miss'
+        else:
+            event = 'false_alarm' if alarm else 'none'
+        details.append(dict(station_id=point['station_id'], predicted_mm=predicted, observed_mm=actual,
+                            error=predicted - actual, event=event, probability=point.get('probability_ge50')))
+    details.sort(key=lambda p: abs(p['error']), reverse=True)
+    hits, misses, false_alarms = (sum(p['event'] == event for p in details)
+                                  for event in ('hit', 'miss', 'false_alarm'))
     return dict(horizon=window['horizon'], start_utc=window['start_utc'], end_utc=window['end_utc'],
                 stations=len(completed), scores=scores, heavy_events=hits + misses, hits=hits, misses=misses,
-                false_alarms=false_alarms, cutoff=cutoff, largest_errors=largest_errors)
+                false_alarms=false_alarms, cutoff=cutoff, threshold=threshold,
+                largest_errors=details[:5], station_errors=details)
 
 
-def prospective_comparison(snapshots):
+def prospective_comparison(snapshots, *, hourly=False):
     live = [case for case in snapshots if case['mode'] == 'prospective']
-    groups = (('operations', ('predicted_mm', 'gfs_mm', 'mos_mm')),
-              ('features', ('n0_mm', 'n1_mm')))
+    models = HOUR_MODELS if hourly else DAY_MODELS
+    horizons = (1, 3, 6) if hourly else (1, 2, 3)
+    groups = [('operations', tuple(field for _, field in models))]
+    if not hourly:
+        groups.append(('features', ('n0_mm', 'n1_mm')))
     results, paired_counts = [], {}
     for group, fields in groups:
-        rows = {h: [] for h in (1, 2, 3)}
+        rows = {h: [] for h in horizons}
         paired_issues = 0
         for case in live:
             paired = []
             for window in case['windows']:
                 paired.append({p['station_id']: p for p in window['points']
-                               if all(p.get(f) is not None for f in ('observed_mm', *fields))})
-            if len(paired) != 3:
+                               if complete(p, ('observed_mm', *fields))})
+            if len(paired) != 3 or {w['horizon'] for w in case['windows']} != set(horizons):
                 continue
             shared = set(paired[0]).intersection(*paired[1:])
             if not shared:
@@ -138,11 +153,28 @@ def prospective_comparison(snapshots):
                                  for points in by_station.values()) for field in fields}
             results.append(dict(group=group, horizon=h, stations=len(by_station), pairs=len(entries), rmse=rmse))
         paired_counts[group] = paired_issues
-    return dict(recorded_issues=len(live), paired_issues=paired_counts, rows=results)
+    return dict(recorded_issues=len(live), paired_issues=paired_counts, rows=results,
+                models=[dict(name=name, field=field) for name, field in models])
 
 
-def verification_payload():
+def verification_payload(hourly_state=HOURLY):
+    from demo.station_map_forecast import collect_hourly, combine_forecasts
+
     data = available_forecasts(include_research=True)
+    hourly = collect_hourly(True, hourly_state)
+    names = {s['id']: s['name'] for s in hourly['stations']}
+    # Reuse the map's issue IDs, including when the two branches share an issue time.
+    hourly['issues'] = [i for i in hourly['issues'] if i.get('mode') == 'prospective' and i.get('m5_recorded_utc')]
+    hourly_cases, hourly_issues = [], []
+    for case in combine_forecasts(data, hourly, True)['snapshots']:
+        windows = [w for w in case['windows'] if w['hours'] == 1 and w['mode'] == 'prospective'
+                   and w['horizon'] in (1, 3, 6)]
+        if not windows:
+            continue
+        hourly_cases.append(dict(mode='prospective', windows=windows))
+        checked = [compare_window(w, hourly=True) for w in windows]
+        if any(w['stations'] for w in checked):
+            hourly_issues.append(dict(id=case['id'], issue_utc=case['issue_utc'], mode='prospective', windows=checked))
     issues = [dict(id=case['id'], label=case['label'], issue_utc=case['issue_utc'], mode=case['mode'],
                    windows=[compare_window(window) for window in case['windows']])
               for case in data['snapshots'] if case['has_truth']]
@@ -164,6 +196,8 @@ def verification_payload():
         for row in read_csv(ROOT / 'reports/gfs_gated_amount_2026_11_24/tail_mae_paired.csv')
     ]
     return dict(roster=len(data['stations']), replay_issues=issues, retrospective_rmse=aggregate,
+                station_names=names, hourly=dict(roster=56, replay_issues=hourly_issues,
+                    prospective_comparison=prospective_comparison(hourly_cases, hourly=True)),
                 prospective_comparison=prospective_comparison(data['snapshots']),
                 feature_holdout=holdout, heavy_amount_variant=heavy_cases)
 
